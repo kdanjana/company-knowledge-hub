@@ -1,1 +1,69 @@
 @import "tailwindcss";
+
+@theme {
+  --color-bg: #F5F6F8;
+  --color-surface: #FFFFFF;
+  --color-text: #111827;
+  --color-muted: #4B5563;
+  --color-border: #E5E7EB;
+  --color-input-border: #D1D5DB;
+  --color-primary: #0E7490;
+  --color-primary-hover: #155E75;
+  --color-primary-soft: #E0F2F7;
+  --color-panel-dark: #111827;
+  --color-accent-on-dark: #67E8F9;
+  --color-warning: #B45309;   --color-warning-bg: #FEF3C7;
+  --color-success: #047857;   --color-success-bg: #D1FAE5;
+  --color-error: #B91C1C;     --color-error-bg: #FEE2E2;
+  /* Findings page: the side that is not suggested, and the conflict icon */
+  --color-conflict: #9A3412;
+  --color-conflict-bg: #FFF7ED;
+  --color-conflict-border: #FED7AA;
+  --color-conflict-soft: #FFEDD5;
+  /* Findings page: the suggested side */
+  --color-suggest-bg: #ECFEFF;
+  /* Findings page: the "Duplicates" chip */
+  --color-duplicate: #1E40AF; --color-duplicate-bg: #DBEAFE;
+  /* Held: a new text the chat does not use until an auditor decides (also: inactive / deactivated) */
+  --color-held: #475569;      --color-held-bg: #F1F5F9;
+  /* App shell */
+  --color-sidebar: #FFFFFF;
+  --color-overlay: rgb(17 24 39 / 0.4);
+  /*
+   * Each colour has ONE meaning everywhere, and is always shown with an icon or a word (never colour alone):
+   *   primary (teal) = action / suggested side     warning (amber) = waiting for you / unresolved
+   *   conflict (orange) = contradiction            duplicate (blue) = duplicate
+   *   success (green) = chosen / confirmed / live  error (red) = failed / high severity / locked
+   *   held (slate) = held new text / inactive
+   */
+  --font-sans: "IBM Plex Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-text antialiased;
+  }
+
+  /* Visible keyboard focus on every button, link and input. */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+  }
+
+  /* Keyboard shortcut hint, e.g. on the Findings decision buttons. */
+  kbd {
+    border: 1px solid color-mix(in oklab, currentColor 30%, transparent);
+    border-radius: 0.25rem;
+    padding: 0 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1rem;
+    opacity: 0.7;
+  }
+}

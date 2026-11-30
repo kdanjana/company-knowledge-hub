@@ -76,6 +76,46 @@ export interface Me {
   can_manage_users?: boolean; // admins and superusers (for a future "Users" page)
 }
 
+/** A user account from /api/users/ (admins only). */
+export interface ManagedUser {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  department: string;
+  is_active: boolean;
+  is_locked: boolean;
+  locked_by_admin: boolean;
+  locked_until: string | null;
+  failed_login_count: number;
+  last_login: string | null;
+  date_joined: string;
+}
+
+/** GET /api/users/ (50 per page). */
+export interface UserPage {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: ManagedUser[];
+}
+
+export type UserStatusFilter = "active" | "locked" | "deactivated";
+
+/** Create / edit form. Admins can only give the employee or auditor role. Empty password on edit = keep it. */
+export interface UserForm {
+  username: string;
+  password: string;
+  role: "employee" | "auditor";
+  department: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+}
+
 /** POST /api/auth/login/ */
 export interface LoginResponse {
   access: string;

@@ -54,18 +54,34 @@ export function useAuth(): AuthState {
   return state;
 }
 
-/** Shows children only to logged-in users (and only auditors if role="auditor"). */
-export function RequireAuth({ children, role }: { children: ReactNode; role?: Role }) {
+/** Shows children only to logged-in users (and only auditors if role="auditor",
+ * only user managers if manageUsers). A superuser has role "auditor" AND can manage users. */
+export function RequireAuth({
+  children,
+  role,
+  manageUsers = false,
+}: {
+  children: ReactNode;
+  role?: Role;
+  manageUsers?: boolean;
+}) {
   const { me } = useAuth();
   const location = useLocation();
-  if (me === null) return <p className="p-6 text-sm text-slate-500">Loading…</p>;
+  if (me === null) return <p className="p-6 text-sm text-muted">Loading…</p>;
   if (!me.authenticated) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   if (role === "auditor" && me.role !== "auditor") return <Navigate to="/chat" replace />;
+  if (manageUsers && !me.can_manage_users) return <Navigate to="/chat" replace />;
   return <>{children}</>;
 }
 
-/** Start page: auditors land on Findings, employees on Chat. */
+/** Start page per role: auditors -> Overview, admins -> Users, employees -> Chat. */
+export function homePath(me: Me | null): string {
+  if (me?.role === "auditor") return "/overview";
+  if (me?.can_manage_users) return "/users";
+  return "/chat";
+}
+
 export function HomeRedirect() {
   const { me } = useAuth();
-  return <Navigate to={me?.role === "auditor" ? "/findings" : "/chat"} replace />;
+  return <Navigate to={homePath(me)} replace />;
 }

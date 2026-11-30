@@ -1,61 +1,85 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { AuditStatusProvider, RunChip } from "./AuditStatus";
+import Icon from "./Icon";
+import Sidebar from "./Sidebar";
 
-const links = [
-  { to: "/chat", label: "Chat", auditorOnly: false },
-  { to: "/upload", label: "Upload", auditorOnly: false },
-  { to: "/findings", label: "Findings", auditorOnly: true },
-  { to: "/runs", label: "Runs", auditorOnly: true },
-  { to: "/documents", label: "Documents", auditorOnly: true },
-  { to: "/evaluation", label: "Evaluation", auditorOnly: true },
-];
+const ROLE_LABEL = { admin: "Admin", auditor: "Auditor", employee: "Employee" } as const;
 
+/** App shell: left sidebar (a drawer on small screens), top bar, page content. */
 export default function Layout() {
   const { me, logout } = useAuth();
   const navigate = useNavigate();
-  const isAuditor = me?.role === "auditor";
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Close the drawer when the page changes (e.g. browser back button).
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   async function signOut() {
     await logout();
-    navigate("/login", { replace: true });
+    navigate("/logged-out", { replace: true });
   }
 
   return (
-    <div className="min-h-screen bg-linear-to-br from-indigo-50 via-white to-violet-50 text-slate-900">
-      <header className="bg-linear-to-r from-indigo-600 to-violet-600 text-white shadow-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3">
-          <span className="font-semibold tracking-wide">KB Conflict Auditor</span>
-          <nav className="flex flex-wrap gap-2 text-sm">
-            {links
-              .filter((link) => isAuditor || !link.auditorOnly)
-              .map((link) => (
-                <NavLink
-                  key={link.to}
-                  to={link.to}
-                  className={({ isActive }) =>
-                    isActive
-                      ? "rounded-full bg-white/20 px-3 py-1 font-medium text-white"
-                      : "rounded-full px-3 py-1 text-indigo-100 hover:bg-white/10 hover:text-white"
-                  }
-                >
-                  {link.label}
-                </NavLink>
-              ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="text-indigo-100">
-              {me?.username} · {me?.role}
-              {me?.department ? ` · ${me.department}` : ""}
-            </span>
-            <button type="button" onClick={signOut} className="font-medium text-white hover:underline">
-              Sign out
-            </button>
+    <AuditStatusProvider>
+      <div className="min-h-screen bg-bg text-text md:grid md:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="sticky top-0 hidden h-screen border-r border-border bg-sidebar md:block">
+          <Sidebar />
+        </aside>
+
+        {menuOpen && (
+          <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+            <button
+              type="button"
+              className="absolute inset-0 bg-overlay"
+              aria-label="Close menu"
+              onClick={() => setMenuOpen(false)}
+            />
+            <aside className="relative h-full w-64 max-w-[85vw] border-r border-border bg-sidebar shadow-xl">
+              <Sidebar onNavigate={() => setMenuOpen(false)} />
+            </aside>
           </div>
+        )}
+
+        <div className="flex min-w-0 flex-col">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur md:px-6">
+            <button
+              type="button"
+              className="-ml-1 rounded-md p-1.5 text-muted hover:bg-bg hover:text-text md:hidden"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+            >
+              <Icon name="menu" size={20} />
+            </button>
+            <RunChip />
+            <div className="ml-auto flex items-center gap-3 text-sm">
+              <div className="hidden text-right leading-tight sm:block">
+                <p className="font-medium text-text">{me?.full_name || me?.username}</p>
+                <p className="text-xs text-muted">
+                  {me?.role ? ROLE_LABEL[me.role] : ""}
+                  {me?.department ? ` · ${me.department}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-md border border-input-border bg-surface px-3 py-1.5 font-medium text-text hover:bg-bg"
+              >
+                Sign out
+              </button>
+            </div>
+          </header>
+          <main className="flex-1 px-4 py-6 md:px-8">
+            <div className="mx-auto max-w-7xl">
+              <Outlet />
+            </div>
+          </main>
         </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <Outlet />
-      </main>
-    </div>
+      </div>
+    </AuditStatusProvider>
   );
 }

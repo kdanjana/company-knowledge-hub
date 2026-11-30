@@ -10,10 +10,13 @@ import type {
   KBDocument,
   LoginResponse,
   ManagedDocument,
+  ManagedUser,
   Me,
   NamePreview,
   UploadForm,
   UploadStandards,
+  UserForm,
+  UserPage,
 } from "./types";
 
 export class ApiError extends Error {
@@ -117,12 +120,25 @@ async function authFetch(url: string, init: RequestInit = {}, jsonBody = true): 
   return res;
 }
 
+/** DRF validation errors: {"password": ["Too short."], "non_field_errors": [...]} -> "password: Too short. ..." */
+function fieldErrors(data: unknown): string {
+  if (Array.isArray(data)) return data.map(String).join(" ");
+  if (!data || typeof data !== "object") return "";
+  return Object.entries(data as Record<string, unknown>)
+    .map(([field, value]) => {
+      const text = Array.isArray(value) ? value.map(String).join(" ") : String(value);
+      return field === "non_field_errors" ? text : `${field}: ${text}`;
+    })
+    .join(" · ");
+}
+
 async function errorFrom(res: Response): Promise<ApiError> {
   const body = await res.text();
   let message = `${res.status} ${res.statusText}`;
   try {
-    const data = JSON.parse(body) as { detail?: string };
-    if (data.detail) message = data.detail;
+    const data = JSON.parse(body) as { detail?: unknown };
+    if (typeof data?.detail === "string") message = data.detail;
+    else message = fieldErrors(data) || message;
   } catch {
     if (body) message += `: ${body.slice(0, 300)}`;
   }
@@ -241,4 +257,17 @@ export const api = {
   conversation: (id: number) => request<ConversationDetail>(`/chat/conversations/${id}/`),
   deleteConversation: (id: number) => request<void>(`/chat/conversations/${id}/`, { method: "DELETE" }),
   sendMessage: streamMessage,
+
+  // user management (admins only)
+  users: (params: Record<string, string>) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== ""));
+    return request<UserPage>(`/users/?${query.toString()}`);
+  },
+  createUser: (form: UserForm) => request<ManagedUser>("/users/", { method: "POST", body: JSON.stringify(form) }),
+  updateUser: (id: number, changes: Partial<Record<keyof UserForm, string>>) =>
+    request<ManagedUser>(`/users/${id}/`, { method: "PATCH", body: JSON.stringify(changes) }),
+  deactivateUser: (id: number) => request<void>(`/users/${id}/`, { method: "DELETE" }),
+  reactivateUser: (id: number) => request<ManagedUser>(`/users/${id}/reactivate/`, { method: "POST", body: "{}" }),
+  lockUser: (id: number) => request<ManagedUser>(`/users/${id}/lock/`, { method: "POST", body: "{}" }),
+  unlockUser: (id: number) => request<ManagedUser>(`/users/${id}/unlock/`, { method: "POST", body: "{}" }),
 };

@@ -1,22 +1,26 @@
+// Kinds (contradiction / duplicate) are plain outlined grey: they say what type of finding it is, not how urgent.
+const kindStyle = "border-border bg-bg text-muted";
+const neutralStyle = "border-transparent bg-border text-text";
+
 const styles: Record<string, string> = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-amber-100 text-amber-800",
-  info: "bg-sky-100 text-sky-800",
-  contradiction: "bg-rose-50 text-rose-700",
-  duplicate: "bg-sky-50 text-sky-700",
-  open: "bg-slate-100 text-slate-700",
-  confirmed: "bg-green-100 text-green-800",
-  rejected: "bg-slate-200 text-slate-600",
-  ignored: "bg-slate-100 text-slate-500",
-  queued: "bg-slate-100 text-slate-700",
-  running: "bg-indigo-100 text-indigo-800",
-  done: "bg-green-100 text-green-800",
-  failed: "bg-red-100 text-red-800",
+  high: "border-transparent bg-error-bg text-error",
+  medium: "border-transparent bg-warning-bg text-warning",
+  info: "border-transparent bg-primary-soft text-primary",
+  contradiction: kindStyle,
+  duplicate: kindStyle,
+  open: neutralStyle,
+  confirmed: "border-transparent bg-success-bg text-success",
+  rejected: "border-transparent bg-border text-muted",
+  ignored: "border-transparent bg-border text-muted",
+  queued: neutralStyle,
+  running: "border-transparent bg-primary-soft text-primary",
+  done: "border-transparent bg-success-bg text-success",
+  failed: "border-transparent bg-error-bg text-error",
 };
 
 export default function Badge({ value }: { value: string }) {
   return (
-    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${styles[value] ?? "bg-slate-100 text-slate-700"}`}>
+    <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${styles[value] ?? neutralStyle}`}>
       {value}
     </span>
   );
