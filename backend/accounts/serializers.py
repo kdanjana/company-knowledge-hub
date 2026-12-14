@@ -6,8 +6,11 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
-
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from .models import Profile
+from rest_framework_simplejwt.tokens import RefreshToken
 from .roles import ADMIN, ASSIGNABLE_ROLES, AUDITOR, DEPARTMENTS, EMPLOYEE
 
 User = get_user_model()
@@ -15,36 +18,6 @@ User = get_user_model()
 USERNAME_TAKEN = "This username is already taken."
 NO_ADMINS = "Admin accounts are created from the command line (manage.py create_admin)."
 
-
-def role_from_groups(user) -> str:
-    """Same result as accounts.roles.role_of, but uses prefetched groups (no query per user in lists)."""
-    names = {group.name for group in user.groups.all()}
-    if user.is_superuser or AUDITOR in names:
-        return AUDITOR
-    if ADMIN in names:
-        return ADMIN
-    return EMPLOYEE
-
-
-def user_summary(user) -> dict:
-    profile = getattr(user, "profile", None)
-    return {
-        "id": user.pk,
-        "username": user.get_username(),
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "full_name": user.get_full_name(),
-        "email": user.email,
-        "role": role_from_groups(user),
-        "department": profile.department if profile else "",
-        "is_active": user.is_active,
-        "is_locked": profile.is_locked() if profile else False,
-        "locked_by_admin": profile.locked_by_admin if profile else False,
-        "locked_until": profile.locked_until if profile else None,
-        "failed_login_count": profile.failed_login_count if profile else 0,
-        "last_login": user.last_login,
-        "date_joined": user.date_joined,
-    }
 
 
 def _check_password(password: str, user) -> None:
@@ -155,3 +128,30 @@ class UserUpdateSerializer(serializers.Serializer):
             if "department" in validated_data:
                 Profile.objects.update_or_create(user=user, defaults={"department": validated_data["department"]})
         return user
+
+class RefreshSerializer(TokenRefreshSerializer):
+    """Like simplejwt's, but deactivated and admin-locked users cannot get new tokens.
+    (An automatic lock after failed logins does not count: the real user's session keeps working.)"""
+
+    def validate(self, attrs):
+        try:
+            token = RefreshToken(attrs["refresh"])  # checks signature, expiry and blacklist
+        except TokenError as exc:
+            raise InvalidToken(exc.args[0])
+
+        user_id = token.payload.get("user_id")
+        user = User.objects.select_related("profile").filter(pk=user_id).first()
+        #print("@@@@@@@@@@@@@@@@@ in refresh token serializer , user is ", user, " user_id from token payload is ", user_id)
+        #user = User.objects.select_related("profile").filter(pk=token.payload.get(jwt_settings.USER_ID_CLAIM)).first()
+        profile = getattr(user, "profile", None) if user else None
+        
+        if user is None or not user.is_active or (profile is not None and profile.locked_by_admin):
+            raise InvalidToken("This account can no longer be used.")
+        
+        return super().validate(attrs)
+
+
+
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    password = serializers.CharField(trim_whitespace=False)

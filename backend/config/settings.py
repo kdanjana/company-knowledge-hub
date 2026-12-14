@@ -70,6 +70,7 @@ DATABASES = {
     }
 }
 
+
 # Password rules, checked when an account is created through the API (POST /api/auth/users/) and by
 # `createsuperuser`: min 8 characters, not too similar to the username/name/email, not a common password,
 # not only numbers. Existing passwords are not re-checked.

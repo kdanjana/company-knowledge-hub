@@ -34,32 +34,14 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from . import lockout
 from .permissions import IsAdmin
 from .roles import ADMIN, department_of, is_admin, role_of
-from .serializers import UserCreateSerializer, UserUpdateSerializer, user_summary
+from .serializers import UserCreateSerializer, UserUpdateSerializer, RefreshSerializer, LoginSerializer
+from .utils import user_summary, me_payload
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
 
 
-def me_payload(user) -> dict:
-    if not user or not user.is_authenticated:
-        return {"authenticated": False}
-    return {
-        "authenticated": True,
-        "username": user.get_username(),
-        "full_name": user.get_full_name(),
-        "role": role_of(user),
-        "department": department_of(user),
-        "can_manage_users": is_admin(user),
-    }
-
-
 # ---------- login / refresh / logout / me ----------
-
-
-class LoginSerializer(serializers.Serializer):
-    username = serializers.CharField()
-    password = serializers.CharField(trim_whitespace=False)
-
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
@@ -77,37 +59,24 @@ class LoginView(APIView):
             return Response({"detail": lockout.LOCKED_MESSAGE}, status=status.HTTP_403_FORBIDDEN)
 
         user = authenticate(request._request, username=username, password=data.validated_data["password"])
-        if user is None:
+        
+        if user is None:  #authenticate() returns None if username and pwd are wrong
             if account is not None and account.is_active:
+                print("user exists but entered wrong pwd")
                 if lockout.record_failure(account):
                     logger.warning("account locked after failed logins", extra={"fields": {"user_id": account.pk}})
                     return Response({"detail": lockout.LOCKED_MESSAGE}, status=status.HTTP_403_FORBIDDEN)
                 logger.info("login failed", extra={"fields": {"user_id": account.pk}})
             else:
+                print("if user doesnt exist in db")
                 logger.info("login failed: unknown or deactivated user")
             # Same message for "no such user" and "wrong password", so usernames cannot be guessed this way.
             return Response({"detail": "Wrong username or password."}, status=status.HTTP_400_BAD_REQUEST)
 
         lockout.record_success(user)
-        refresh = RefreshToken.for_user(user)
+        refresh = RefreshToken.for_user(user)  # create a refresh token for this user
         update_last_login(None, user)
         return Response({"access": str(refresh.access_token), "refresh": str(refresh), "user": me_payload(user)})
-
-
-class RefreshSerializer(TokenRefreshSerializer):
-    """Like simplejwt's, but deactivated and admin-locked users cannot get new tokens.
-    (An automatic lock after failed logins does not count: the real user's session keeps working.)"""
-
-    def validate(self, attrs):
-        try:
-            token = RefreshToken(attrs["refresh"])  # checks signature, expiry and blacklist
-        except TokenError as exc:
-            raise InvalidToken(exc.args[0])
-        user = User.objects.select_related("profile").filter(pk=token.payload.get(jwt_settings.USER_ID_CLAIM)).first()
-        profile = getattr(user, "profile", None) if user else None
-        if user is None or not user.is_active or (profile is not None and profile.locked_by_admin):
-            raise InvalidToken("This account can no longer be used.")
-        return super().validate(attrs)
 
 
 class RefreshView(TokenRefreshView):

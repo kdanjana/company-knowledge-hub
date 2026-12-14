@@ -14,6 +14,9 @@ DEMO_USERS = [
     ("support_agent", EMPLOYEE, "Customer Support"),
     ("ops_agent", EMPLOYEE, "Operations"),
     ("finance_staff", EMPLOYEE, "Finance"),
+    ("user1", EMPLOYEE, "Operations"),
+    ("user1", EMPLOYEE, "Operations"),
+
 ]
 
 
@@ -28,6 +31,7 @@ class Command(BaseCommand):
             raise CommandError("Passwords do not match.")
 
         User = get_user_model()
+        print("creating demo users and pwd")
         for username, role, department in DEMO_USERS:
             user, created = User.objects.get_or_create(username=username)
             user.set_password(password)
@@ -35,6 +39,7 @@ class Command(BaseCommand):
             group, _ = Group.objects.get_or_create(name=role)
             user.groups.set([group])
             profile, _ = Profile.objects.get_or_create(user=user)
+            print("creating profile for ", user, " and profile is ", profile)
             profile.department = department
             profile.save()
             action = "created" if created else "updated"

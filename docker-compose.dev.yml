@@ -10,11 +10,11 @@ services:
     image: pgvector/pgvector:pg16
     container_name: kb_auditor_db
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-kb_auditor}
-      POSTGRES_USER: ${POSTGRES_USER:-kb_auditor}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"  # also reachable from the laptop (DB tools)
+      - "${POSTGRES_PORT}:5432"  
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
   backend:
     build:
       context: .
-      dockerfile: backend/Dockerfile   # image gives Python + packages; the code comes from the mount below
+      dockerfile: backend/Dockerfile   
     container_name: kb_auditor_backend
     # Django's dev server auto-reloads when you save a .py file (instead of gunicorn).
     command: ["sh", "-c", "python manage.py migrate --noinput && exec python manage.py runserver 0.0.0.0:8000"]
@@ -46,19 +46,18 @@ services:
       - ./backend:/app/backend     # live backend code
       - ./data:/app/data           # live test data
       - uploads:/app/uploads       # uploaded documents; shared with the worker
-    environment: &backend_env
+    environment: &backend_env      # save this block as "backend_env"
       POSTGRES_HOST: db
-      POSTGRES_PORT: "5432"
       KB_DATABASE_URL: ""          # built from the POSTGRES_* values above
       REDIS_URL: "redis://redis:6379/0"
-      DJANGO_DEBUG: "true"
-      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,backend"
-      CSRF_TRUSTED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
+    ports:
+      - "8000:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready/')"]
       interval: 10s

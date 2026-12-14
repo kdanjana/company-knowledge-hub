@@ -37,7 +37,8 @@ class Command(BaseCommand):
             raise CommandError(" ".join(exc.messages))
 
         with transaction.atomic():
-            user = User.objects.create_user(username=username, password=password)
+            # user = User.objects.create_user(username=username, password=password)
+            user = User.objects.create_superuser(username=username, password=password)
             user.groups.set([Group.objects.get_or_create(name=ADMIN)[0]])
             Profile.objects.update_or_create(user=user, defaults={"department": options["department"]})
         self.stdout.write(self.style.SUCCESS(f"Admin '{username}' created."))
