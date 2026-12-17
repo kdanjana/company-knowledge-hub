@@ -16,7 +16,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from audit.services import queue_audit
-from core.bedrock_client import BedrockClient
+from core.bedrock_client import BedrockClient, get_bedrock_client
 from core.chunking import chunk_markdown, parse_date, parse_document, sha256
 from core.config import load_config
 from kb.models import KBChunk, KBDocument
@@ -47,7 +47,8 @@ class Command(BaseCommand):
 
         if not cfg.embed_model_id:
             raise CommandError("EMBED_MODEL_ID is missing in .env (see README step 3).")
-        client = BedrockClient(cfg)
+        # client = BedrockClient(cfg)
+        client = get_bedrock_client(cfg)
 
         docs_dir = Path(options["docs_dir"])
         files = sorted(docs_dir.glob("*.md"))

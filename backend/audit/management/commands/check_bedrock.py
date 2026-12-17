@@ -2,7 +2,7 @@
 These calls cost a very small amount on your AWS account."""
 from django.core.management.base import BaseCommand, CommandError
 
-from core.bedrock_client import BedrockClient
+from core.bedrock_client import BedrockClient, get_bedrock_client
 from core.config import load_config
 
 
@@ -16,7 +16,8 @@ class Command(BaseCommand):
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
 
-        client = BedrockClient(cfg)
+        # client = BedrockClient(cfg)
+        client = get_bedrock_client(cfg)
         self.stdout.write(f"Region: {cfg.aws_region}")
 
         self.stdout.write(f"Embedding model: {cfg.embed_model_id} ...")

@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from audit.models import AuditRun
 from audit.services import execute_run, queue_audit
-from core.bedrock_client import BedrockClient
+from core.bedrock_client import BedrockClient, get_bedrock_client
 from core.config import load_config
 from kb.models import KBDocument
 from kb.services import claim_and_process_next
@@ -47,7 +47,8 @@ class Command(BaseCommand):
             cfg = load_config()
             if not cfg.embed_model_id:
                 raise RuntimeError("EMBED_MODEL_ID is missing in .env, so the document cannot be embedded.")
-            self._client = BedrockClient(cfg)
+            # self._client = BedrockClient(cfg)
+            self._client = get_bedrock_client(cfg)
         return self._client.embed(text)
 
     def _process_one_document(self) -> bool:
