@@ -103,8 +103,11 @@ class PgvectorKBAdapter(KBAdapter):
     """Reads the simulated QuickBite KB tables (kb_documents, kb_chunks) in Postgres + pgvector."""
 
     def __init__(self, dsn: str):
+        print("!!!!!!!!!!!  in the pgvector kb adapter class ")
         self.conn = psycopg.connect(dsn, autocommit=True, row_factory=dict_row)
         self.conn.execute("SET default_transaction_read_only = on")
+
+        print(" in pgvector adapter ", self.conn)
 
     def close(self) -> None:
         self.conn.close()

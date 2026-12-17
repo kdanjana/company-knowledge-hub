@@ -103,6 +103,9 @@ def select_passages(hits, docs: dict, conflicts: ConflictIndex, limit: int, min_
     """hits: [(chunk, similarity)] most similar first. Returns (passages, dropped)."""
     passages: list[ContextPassage] = []
     dropped: list[dict] = []
+
+    print("111111111111111111111 in select passage func ")
+
     for chunk, similarity in hits:
         if similarity < min_similarity:
             continue

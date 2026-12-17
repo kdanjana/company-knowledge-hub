@@ -24,6 +24,13 @@ from botocore.config import Config as BotoConfig
 from .config import Config
 
 
+import socket
+
+import threading 
+import logging
+
+logger = logging.getLogger(__name__)
+
 class BedrockError(Exception):
     pass
 
@@ -58,9 +65,15 @@ class BedrockClient:
             config=BotoConfig(retries={"max_attempts": 8, "mode": "adaptive"}, read_timeout=120),
         )
 
+        logger.info(
+            "bedrock client created",
+            extra={"fields": {"pid": os.getpid(), "host": socket.gethostname()}},
+        )
+
     # ---------- embeddings ----------
     def embed(self, text: str, purpose: str = "document") -> list[float]:
         """purpose: "document" for stored passages, "query" for a user's question."""
+
         model = self.cfg.embed_model_id
         if not model:
             raise BedrockError("EMBED_MODEL_ID is not set in .env")
@@ -80,6 +93,7 @@ class BedrockClient:
             accept="application/json",
         )
         payload = json.loads(response["body"].read())
+
         vector = payload["embeddings"][0] if "cohere" in model else payload["embedding"]
         if len(vector) != self.cfg.embed_dim:
             raise BedrockError(
@@ -121,10 +135,13 @@ class BedrockClient:
         max_tokens: int = 1024,
     ) -> Iterator[dict[str, Any]]:
         """Yields {"type": "text", "text": ...} pieces, then one {"type": "usage", ...} at the end."""
+
         kwargs = self._converse_kwargs(messages, system, None, max_tokens)
         start = time.monotonic()
+
         response = self.runtime.converse_stream(**kwargs)
         usage: dict[str, Any] = {}
+        
         for event in response["stream"]:
             if "contentBlockDelta" in event:
                 text = event["contentBlockDelta"].get("delta", {}).get("text")
@@ -173,3 +190,17 @@ class BedrockClient:
             input_tokens / 1000 * self.cfg.price_input_per_1k + output_tokens / 1000 * self.cfg.price_output_per_1k,
             6,
         )
+
+
+_client = None
+_client_lock = threading.Lock()
+
+
+def get_bedrock_client(cfg: Config) -> BedrockClient:
+    """One client per process, created on first use."""
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                _client = BedrockClient(cfg)
+    return _client

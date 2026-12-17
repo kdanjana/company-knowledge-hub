@@ -14,9 +14,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "${POSTGRES_PORT}:5432"  
+      # - "${POSTGRES_PORT}:5432"  
+        - "55433:5432"  
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ./docker-data/pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -45,7 +46,7 @@ services:
     volumes:
       - ./backend:/app/backend     # live backend code
       - ./data:/app/data           # live test data
-      - uploads:/app/uploads       # uploaded documents; shared with the worker
+      - ./docker-data/uploads:/app/uploads       # uploaded documents; shared with the worker
     environment: &backend_env      # save this block as "backend_env"
       POSTGRES_HOST: db
       KB_DATABASE_URL: ""          # built from the POSTGRES_* values above
@@ -77,7 +78,7 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./data:/app/data
-      - uploads:/app/uploads       # the worker reads uploaded files to chunk + embed them
+      - ./docker-data/uploads:/app/uploads       # the worker reads uploaded files to chunk + embed them
     environment: *backend_env
     depends_on:
       backend:
@@ -100,6 +101,6 @@ services:
       backend:
         condition: service_healthy
 
-volumes:
-  pgdata:
-  uploads:
+# volumes:
+#   pgdata:
+#   uploads:

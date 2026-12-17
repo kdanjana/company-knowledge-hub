@@ -43,6 +43,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         cfg = load_config()
+        print("111111111111111111111111111seeding the kb, called the command and the cfg is ", cfg)
+
         if not cfg.embed_model_id:
             raise CommandError("EMBED_MODEL_ID is missing in .env (see README step 3).")
         client = BedrockClient(cfg)
@@ -70,8 +72,12 @@ class Command(BaseCommand):
                 raise CommandError(f"'{file.name}' already exists as a document that was not seeded from this folder.")
 
             meta, body = parse_document(raw)
+            print("after calling parse document")
+            print("11111111111111111111111meta and body are ", meta, body)
             title = str(meta.get("title") or file.stem)
             chunks = chunk_markdown(body, default_title=title)
+            print("after calling chunk markdown")
+            #print("!!!!!!!!!!!!!!!1 chunks are ", chunks)
             vectors = [client.embed(chunk.embed_text()) for chunk in chunks]
             embedded += len(vectors)
 

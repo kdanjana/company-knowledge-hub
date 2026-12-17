@@ -25,8 +25,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         password = getpass("Password for all demo users: ")
-        if len(password) < 8:
-            raise CommandError("Use at least 8 characters.")
+        # if len(password) < 8:
+        #     raise CommandError("Use at least 8 characters.")
         if getpass("Repeat password: ") != password:
             raise CommandError("Passwords do not match.")
 

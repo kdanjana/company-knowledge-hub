@@ -24,7 +24,7 @@ export default function LoginPage() {
     setError("");
     try {
       await login(username, password);
-      navigate(from, { replace: true });
+      navigate(from, { replace: true });  //This redirects the user to the page they originally wanted to visit.
     } catch (err) {
       setError((err as Error).message);
     } finally {

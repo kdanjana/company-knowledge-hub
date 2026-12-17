@@ -22,7 +22,7 @@ from django.db.models import Q
 from accounts.roles import allowed_departments
 from audit.models import AuditRun, Finding
 from config.observability import current_request_id, new_request_id
-from core.bedrock_client import BedrockClient, BedrockError
+from core.bedrock_client import BedrockClient, BedrockError, get_bedrock_client
 from core.chat import (
     NO_ANSWER,
     ConflictIndex,
@@ -78,17 +78,22 @@ def build_conflict_index(chunk_ids=None) -> ConflictIndex:
     chunk_ids: only findings that involve one of these chunks (the chunks the search found). The rules are only
     ever looked up for those chunks, so the result for them is the same as loading every finding.
     None = every finding of the run."""
+
     run = AuditRun.objects.filter(status=AuditRun.Status.DONE).order_by("-id").first()
+
     if run is None:
         return ConflictIndex()
+    
     findings = Finding.objects.filter(
         run=run,
         kind=Finding.Kind.CONTRADICTION,
         status__in=[Finding.Status.OPEN, Finding.Status.CONFIRMED],
     )
+
     if chunk_ids is not None:
         ids = list(chunk_ids)
         findings = findings.filter(Q(chunk_a_id__in=ids) | Q(chunk_b_id__in=ids))
+
     return conflict_index_from([
         FindingFacts(
             chunk_a_id=f.chunk_a_id,
@@ -111,20 +116,26 @@ def build_conflict_index(chunk_ids=None) -> ConflictIndex:
 
 def stream_reply(user, conversation: Conversation, question: str, request_id: str = "") -> Iterator[str]:
     # The view passes the request ID: this generator runs while the answer streams, after the view returned.
+    
     request_id = request_id or current_request_id() or new_request_id()
+
     started = time.monotonic()
     timings: dict[str, int] = {}
     passage_count = 0
+
     history = [
         (m.role, m.content)
         for m in reversed(list(conversation.messages.filter(error="").order_by("-id")[:HISTORY_MESSAGES]))
     ]
+
     Message.objects.create(conversation=conversation, role=Message.Role.USER, content=question)
+
     if not conversation.title:
         conversation.title = question[:80]
     conversation.save()  # also bumps updated_at
 
     cfg = load_config()
+
     assistant = Message(
         conversation=conversation,
         role=Message.Role.ASSISTANT,
@@ -132,18 +143,31 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
         prompt_version=CHAT_PROMPT_VERSION,
     )
     parts: list[str] = []
+
     try:
         cfg.require_bedrock()
-        llm = BedrockClient(cfg)
+        # llm = BedrockClient(cfg)
+        llm = get_bedrock_client(cfg)
 
         # 1. Retrieve only from documents this user may see.
         adapter = PgvectorKBAdapter(cfg.kb_database_url)
         try:
             step = time.monotonic()
             vector = llm.embed(question, purpose="query")
+
             timings["embed_ms"] = _ms_since(step)
             step = time.monotonic()
-            hits = adapter.search_by_vector(vector, k=cfg.chat_top_k * 3, departments=allowed_departments(user))
+
+            departments = allowed_departments(user)
+            hits = adapter.search_by_vector(vector, k=cfg.chat_top_k * 3, departments=departments)
+
+            for chunk, similarity in hits:
+                print(
+                    "Chunk ID:", chunk.id,
+                    "| Document ID:", chunk.doc_id,
+                    "| Similarity:", similarity
+                )
+
             # Details (title, date, version, status) of only the documents the search found, not all documents.
             docs = {d.id: d for d in adapter.get_documents({chunk.doc_id for chunk, _ in hits})}
             timings["search_ms"] = _ms_since(step)
@@ -159,6 +183,7 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
         passage_count = len(passages)
         warnings = conflict_warnings(passages, conflicts)
         assistant.warnings, assistant.dropped = warnings, dropped
+
         yield _line({"type": "context", "passages": len(passages), "warnings": warnings, "dropped": dropped})
 
         # 3. Answer (streamed), or say "not found" without calling the model.
