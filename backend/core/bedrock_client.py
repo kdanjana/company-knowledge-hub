@@ -51,11 +51,6 @@ class BedrockClient:
         if not cfg.aws_access_key_id or not cfg.aws_secret_access_key:
             raise BedrockError("AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY missing in .env")
 
-        # boto3.client() builds a hidden default session that reads AWS_PROFILE from the
-        # environment even when keys are passed. An empty or unknown value crashes it
-        # (ProfileNotFound), so drop the variable: this project never uses profiles.
-        os.environ.pop("AWS_PROFILE", None)
-
         self.runtime = boto3.client(
             "bedrock-runtime",
             region_name=cfg.aws_region,
@@ -71,20 +66,41 @@ class BedrockClient:
         )
 
     # ---------- embeddings ----------
-    def embed(self, text: str, purpose: str = "document") -> list[float]:
-        """purpose: "document" for stored passages, "query" for a user's question."""
+    def embed(self, text: str) -> list[float]:
+        """Convert text into an embedding vector using Amazon Titan on Bedrock.
+
+                The vector represents the meaning of the text. Document chunks are stored
+                as vectors in pgvector, and a user's question is embedded the same way so
+                the closest passages can be found by similarity search.
+
+                Args:
+                    text: The text to embed (a document chunk or a user's question).
+
+                Returns:
+                    A list of floats whose length equals EMBED_DIM (1024 for Titan v2).
+
+                Raises:
+                    BedrockError: If EMBED_MODEL_ID is not set, or if the model returns a
+                        vector whose length does not match EMBED_DIM.
+                    botocore.exceptions.ClientError: If the Bedrock call itself fails
+                        (invalid model ID, no model access, throttling, etc.).
+
+                Notes:
+                    For Titan v2 models, the request asks for `dimensions=EMBED_DIM` and
+                    `normalize=True`, so vectors have a fixed size and unit length.
+                    Each call is a paid Bedrock request.
+        """
 
         model = self.cfg.embed_model_id
         if not model:
             raise BedrockError("EMBED_MODEL_ID is not set in .env")
 
-        if "cohere" in model:
-            input_type = "search_query" if purpose == "query" else "search_document"
-            body: dict[str, Any] = {"texts": [text], "input_type": input_type}
-        else:  # Amazon Titan text embeddings
-            body = {"inputText": text}
-            if "v2" in model:
-                body.update({"dimensions": self.cfg.embed_dim, "normalize": True})
+         # Amazon Titan text embeddings
+        body = {"inputText": text}
+        if "v2" in model:
+            body.update({"dimensions": self.cfg.embed_dim, "normalize": True})
+
+        print("33333333 payload send to embeding model is ", body)
 
         response = self.runtime.invoke_model(
             modelId=model,
@@ -94,13 +110,14 @@ class BedrockClient:
         )
         payload = json.loads(response["body"].read())
 
-        vector = payload["embeddings"][0] if "cohere" in model else payload["embedding"]
+        vector = payload["embedding"]
         if len(vector) != self.cfg.embed_dim:
             raise BedrockError(
                 f"Embedding model returned {len(vector)} numbers but EMBED_DIM={self.cfg.embed_dim}. "
                 "Set EMBED_DIM in .env to match the model."
             )
         return vector
+
 
     # ---------- chat ----------
     def _converse_kwargs(
@@ -110,10 +127,27 @@ class BedrockClient:
         tools: list[dict[str, Any]] | None,
         max_tokens: int,
     ) -> dict[str, Any]:
+        """Build the keyword arguments for Bedrock Converse / ConverseStream.
+
+            Args:
+                messages: Conversation turns in Bedrock format
+                    ([{"role": ..., "content": [{"text": ...}]}]).
+                system: Optional system prompt text.
+                tools: Optional tool definitions (used by the investigator agent).
+                max_tokens: Maximum number of tokens in the reply.
+
+            Returns:
+                A dict to pass as **kwargs to runtime.converse() or converse_stream().
+
+            Raises:
+                BedrockError: If CHAT_MODEL_ID is not set.
+        """
+        
         if not self.cfg.chat_model_id:
             raise BedrockError("CHAT_MODEL_ID is not set in .env")
 
-        inference: dict[str, Any] = {"maxTokens": max_tokens}
+        inference: dict[str, Any] = {"maxTokens": max_tokens}  #settings for how the model should generate its answe
+
         if self.cfg.chat_temperature is not None:
             inference["temperature"] = self.cfg.chat_temperature
 
@@ -126,7 +160,9 @@ class BedrockClient:
             kwargs["system"] = [{"text": system}]
         if tools:
             kwargs["toolConfig"] = {"tools": tools}
+
         return kwargs
+
 
     def converse_stream(
         self,
@@ -134,7 +170,35 @@ class BedrockClient:
         system: str | None = None,
         max_tokens: int = 1024,
     ) -> Iterator[dict[str, Any]]:
-        """Yields {"type": "text", "text": ...} pieces, then one {"type": "usage", ...} at the end."""
+        """Stream a Claude reply from Bedrock ConverseStream, piece by piece.
+
+            Sends the conversation to the chat model and yields events as Bedrock
+            produces them, so the caller can show the answer as it is written.
+
+            Args:
+                messages: Conversation turns in Bedrock format
+                    ([{"role": "user" | "assistant", "content": [{"text": ...}]}]).
+                system: Optional system prompt text.
+                max_tokens: Maximum number of tokens in the reply.
+
+            Yields:
+                {"type": "text", "text": str}: one piece of the answer, many times.
+                {"type": "usage", "input_tokens": int, "output_tokens": int,
+                "latency_ms": int}: exactly once, after the last text piece.
+
+            Raises:
+                BedrockError: If CHAT_MODEL_ID is not set, or if Bedrock reports an
+                    error inside the stream (for example a throttling exception).
+                botocore.exceptions.ClientError: If the call itself is rejected
+                    (invalid model ID, no model access, use case form not submitted).
+
+            Notes:
+                This is a generator: nothing is sent to Bedrock until the caller
+                starts iterating. The "usage" event is only yielded if the stream
+                finishes normally. If the caller stops reading early, it is not
+                produced.
+                Each call is a paid Bedrock request.
+            """
 
         kwargs = self._converse_kwargs(messages, system, None, max_tokens)
         start = time.monotonic()
@@ -160,6 +224,7 @@ class BedrockClient:
             "latency_ms": int((time.monotonic() - start) * 1000),
         }
 
+
     def converse(
         self,
         messages: list[dict[str, Any]],
@@ -167,14 +232,47 @@ class BedrockClient:
         tools: list[dict[str, Any]] | None = None,
         max_tokens: int = 1024,
     ) -> ChatResult:
+        """Send a conversation to the chat model and return the complete reply.
+
+            Non-streaming: waits until Bedrock has finished, then returns everything
+            at once. Used where the full answer is needed before continuing (the LLM
+            judge, resolver and investigator agent).
+
+            Args:
+                messages: Conversation turns in Bedrock format
+                    ([{"role": "user" | "assistant", "content": [...]}]).
+                system: Optional system prompt text.
+                tools: Optional tool definitions the model may call (used by the
+                    investigator agent).
+                max_tokens: Maximum number of tokens in the reply.
+
+            Returns:
+                ChatResult with:
+                    text: all text blocks of the reply joined together.
+                    content: the raw content blocks (needed to handle tool calls).
+                    stop_reason: why the model stopped, e.g. "end_turn" or "tool_use".
+                    input_tokens, output_tokens: token counts for cost tracking.
+                    latency_ms: time the Bedrock call took.
+
+            Raises:
+                BedrockError: If CHAT_MODEL_ID is not set.
+                botocore.exceptions.ClientError: If the call is rejected (invalid
+                    model ID, no model access, throttling, etc.).
+
+            Notes:
+                Each call is a paid Bedrock request.
+        """
+       
         kwargs = self._converse_kwargs(messages, system, tools, max_tokens)
         start = time.monotonic()
+       
         response = self.runtime.converse(**kwargs)
         latency_ms = int((time.monotonic() - start) * 1000)
 
         content = response.get("output", {}).get("message", {}).get("content", [])
         text = "".join(block.get("text", "") for block in content)
         usage = response.get("usage", {})
+       
         return ChatResult(
             text=text,
             content=content,
@@ -184,12 +282,15 @@ class BedrockClient:
             latency_ms=latency_ms,
         )
 
+
     # ---------- cost ----------
     def cost(self, input_tokens: int, output_tokens: int) -> float:
         return round(
             input_tokens / 1000 * self.cfg.price_input_per_1k + output_tokens / 1000 * self.cfg.price_output_per_1k,
             6,
         )
+
+
 
 
 _client = None

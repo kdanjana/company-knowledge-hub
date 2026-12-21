@@ -141,8 +141,8 @@ class RefreshSerializer(TokenRefreshSerializer):
 
         user_id = token.payload.get("user_id")
         user = User.objects.select_related("profile").filter(pk=user_id).first()
-        #print("@@@@@@@@@@@@@@@@@ in refresh token serializer , user is ", user, " user_id from token payload is ", user_id)
         #user = User.objects.select_related("profile").filter(pk=token.payload.get(jwt_settings.USER_ID_CLAIM)).first()
+        
         profile = getattr(user, "profile", None) if user else None
         
         if user is None or not user.is_active or (profile is not None and profile.locked_by_admin):

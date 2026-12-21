@@ -2,7 +2,7 @@
 These calls cost a very small amount on your AWS account."""
 from django.core.management.base import BaseCommand, CommandError
 
-from core.bedrock_client import BedrockClient, get_bedrock_client
+from core.bedrock_client import get_bedrock_client
 from core.config import load_config
 
 

@@ -38,6 +38,7 @@ class SendMessageView(APIView):
         conversation = get_object_or_404(Conversation, pk=pk, user=request.user)
         data = QuestionSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+
         response = StreamingHttpResponse(
             stream_reply(
                 request.user,
@@ -47,6 +48,8 @@ class SendMessageView(APIView):
             ),
             content_type="application/x-ndjson",
         )
+        
         response["Cache-Control"] = "no-cache"
         response["X-Accel-Buffering"] = "no"  # tell proxies not to buffer the stream
+        
         return response

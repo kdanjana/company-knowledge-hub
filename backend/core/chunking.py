@@ -1,8 +1,20 @@
-"""Reading Markdown documents and splitting them into chunks by heading.
+"""Reading Markdown documents and splitting them into chunks.
 
-Used by the simulated "chatbot team" ingestion (`seed_kb`), not by the auditor itself.
+How a file becomes chunks (two passes, then the text we embed):
+
+    1. parse_document   front matter (metadata) + body
+    2. chunk_markdown   pass 1: split by headings   (LangChain MarkdownHeaderTextSplitter)
+                        pass 2: split LONG sections  (LangChain RecursiveCharacterTextSplitter)
+    3. Chunk.embed_text heading path + text, which is what the embedding model receives
+
 Each chunk keeps its heading path (e.g. "Refund Policy > India > Refund window"), so a
 condition written in a heading (like a region) stays attached to the text.
+
+Design rules (see the author guidelines):
+- Heading splitting does most of the work. Short sections stay whole.
+- Size splitting is only a safety net for sections that are too long.
+- Overlap only ever happens INSIDE one section; it never crosses a heading.
+- Cuts happen at sentence ends, and the full stop stays with its own sentence.
 """
 from __future__ import annotations
 
@@ -12,23 +24,75 @@ from dataclasses import dataclass
 from datetime import date
 
 import yaml
+from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
-FRONT_MATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
+# ---------- settings ----------
+
+DEFAULT_MAX_CHARS = 1000  # about 150-250 words: big enough for a rule + its conditions, small enough to stay on one topic
+DEFAULT_OVERLAP_CHARS = 100  # about one sentence. Overlap only repeats WHOLE pieces, so it must be at least one sentence long
+
+# Boundaries the size splitter tries, biggest first: blank line, line break, sentence end, space, anywhere.
+SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
+
+# Split on every heading level (# to ######). The splitter returns each heading in metadata under h1..h6.
+HEADING_KEYS = [f"h{level}" for level in range(1, 7)]
+HEADERS_TO_SPLIT_ON = [("#" * level, f"h{level}") for level in range(1, 7)]
+
+# Optional YAML block between two '---' lines at the very start of the file.
+FRONT_MATTER_RE = re.compile(r"^---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", re.DOTALL)
+
+
+# ---------- small helpers ----------
 
 
 def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _normalize(raw: str) -> str:
+    """Make the text the same on every system.
+
+    Files saved on Windows can start with a BOM (an invisible character) and use CRLF line endings.
+    Both would break the front-matter pattern and change the chunk text (and so its hash).
+    """
+    return raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def parse_document(raw: str) -> tuple[dict, str]:
-    """Split a Markdown file into (front-matter metadata, body). Missing front-matter -> ({}, raw)."""
+    """Split a Markdown file into its front-matter metadata and its body.
+
+    The front matter is an optional YAML block at the very start of the file,
+    between two '---' lines (for example title, version, effective_date,
+    status). The body is everything after it and is what gets chunked.
+
+    Args:
+        raw: The full text of the Markdown file.
+
+    Returns:
+        A tuple (meta, body):
+            meta: The front matter as a dict. Empty ({}) if the file has no
+                front matter, if the block is empty, or if it is not a
+                key: value mapping.
+            body: The text after the front matter. If there is no front
+                matter, the whole text.
+
+    Raises:
+        yaml.YAMLError: If the front matter block is not valid YAML.
+
+    Notes:
+        Uses yaml.safe_load, so the file cannot run code while being parsed.
+        A leading BOM and Windows (CRLF) line endings are handled.
+    """
+    raw = _normalize(raw)
+
     match = FRONT_MATTER_RE.match(raw)
     if not match:
         return {}, raw
+
     meta = yaml.safe_load(match.group(1)) or {}
     if not isinstance(meta, dict):
         meta = {}
+
     return meta, raw[match.end():]
 
 
@@ -41,6 +105,9 @@ def parse_date(value: object) -> date | None:
         except ValueError:
             return None
     return None
+
+
+# ---------- the chunk ----------
 
 
 @dataclass
@@ -58,56 +125,74 @@ class Chunk:
         return f"{self.heading_path}\n{self.text}" if self.heading_path else self.text
 
 
-def chunk_markdown(body: str, default_title: str = "", max_chars: int = 1200) -> list[Chunk]:
-    """One chunk per heading section; long sections are split by paragraph."""
-    stack: list[tuple[int, str]] = []
-    sections: list[tuple[str, list[str]]] = []
+def _heading_path(metadata: dict) -> str:
+    """Build 'Refund Policy > India > Refund window' from the h1..h6 values the splitter found."""
+    return " > ".join(metadata[key] for key in HEADING_KEYS if metadata.get(key))
 
-    def current_path() -> str:
-        names = [title for _, title in stack]
-        if not names and default_title:
-            names = [default_title]
-        return " > ".join(names)
 
-    path = current_path()
-    lines: list[str] = []
-    for line in body.splitlines():
-        match = HEADING_RE.match(line)
-        if match:
-            sections.append((path, lines))
-            lines = []
-            level = len(match.group(1))
-            title = match.group(2).strip()
-            while stack and stack[-1][0] >= level:
-                stack.pop()
-            stack.append((level, title))
-            path = current_path()
-        else:
-            lines.append(line)
-    sections.append((path, lines))
+# ---------- chunking ----------
+
+
+def chunk_markdown(
+    body: str,
+    default_title: str = "",
+    max_chars: int = DEFAULT_MAX_CHARS,
+    overlap_chars: int = DEFAULT_OVERLAP_CHARS,
+) -> list[Chunk]:
+    """Split a Markdown body into chunks: by heading first, then by size only where a section is too long.
+
+    Pass 1 (headings): MarkdownHeaderTextSplitter cuts the body at every heading (# to ######).
+    Each section carries its headings as metadata, which we join into the heading path.
+    A heading that only contains sub-headings has no text of its own and produces no chunk.
+
+    Pass 2 (size): RecursiveCharacterTextSplitter cuts any section longer than max_chars. It tries a
+    blank line first, then a line break, then a sentence end, then a space, and only cuts inside a
+    word as a last resort. Sections that already fit are returned unchanged.
+
+    Args:
+        body: The document text without front matter (see parse_document).
+        default_title: Heading path used for text that appears before the first heading.
+            Empty by default (those chunks then have an empty heading path).
+        max_chars: Maximum length of a chunk in characters.
+        overlap_chars: When a long section is split, neighbouring chunks may share up to this many
+            characters. Only WHOLE sentences are repeated, so a value smaller than one sentence
+            means no overlap at all. 0 turns overlap off. Overlap never crosses a heading boundary.
+
+    Returns:
+        A list of Chunk objects in reading order, numbered from 0 by position.
+
+    Raises:
+        ValueError: If max_chars is not positive, or overlap_chars is negative or not smaller
+            than max_chars.
+
+    Notes:
+        The heading line itself is not part of the chunk text, only of its heading_path.
+        Chunks of one long section share the same heading path.
+        Changing the settings or the splitting rules changes chunk text, and so content_hash:
+        cached verdicts no longer match and the chunks must be embedded again.
+    """
+    if max_chars <= 0:
+        raise ValueError("max_chars must be greater than 0.")
+    if not 0 <= overlap_chars < max_chars:
+        raise ValueError("overlap_chars must be 0 or more, and smaller than max_chars.")
+
+    header_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=HEADERS_TO_SPLIT_ON, strip_headers=True)
+    size_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=max_chars,
+        chunk_overlap=overlap_chars,
+        separators=SEPARATORS,
+        keep_separator="end",  # the full stop stays at the end of its sentence, not at the start of the next chunk
+    )
+
+    sections = header_splitter.split_text(_normalize(body))
+    # split_documents (not split_text): overlap stays inside each section and the heading metadata is kept.
+    pieces = size_splitter.split_documents(sections)
 
     chunks: list[Chunk] = []
-    for heading_path, section_lines in sections:
-        text = "\n".join(section_lines).strip()
+    for piece in pieces:
+        text = piece.page_content.strip()
         if not text:
             continue
-        for piece in _split_long(text, max_chars):
-            chunks.append(Chunk(position=len(chunks), heading_path=heading_path, text=piece))
+        heading_path = _heading_path(piece.metadata) or default_title
+        chunks.append(Chunk(position=len(chunks), heading_path=heading_path, text=text))
     return chunks
-
-
-def _split_long(text: str, max_chars: int) -> list[str]:
-    if len(text) <= max_chars:
-        return [text]
-    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    pieces: list[str] = []
-    buffer = ""
-    for paragraph in paragraphs:
-        if buffer and len(buffer) + len(paragraph) + 2 > max_chars:
-            pieces.append(buffer)
-            buffer = paragraph
-        else:
-            buffer = f"{buffer}\n\n{paragraph}" if buffer else paragraph
-    if buffer:
-        pieces.append(buffer)
-    return pieces

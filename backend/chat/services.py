@@ -116,6 +116,50 @@ def build_conflict_index(chunk_ids=None) -> ConflictIndex:
 
 def stream_reply(user, conversation: Conversation, question: str, request_id: str = "") -> Iterator[str]:
     # The view passes the request ID: this generator runs while the answer streams, after the view returned.
+    """Answer a user's question from company documents, streaming the reply.
+
+        Pipeline:
+            1. Load recent conversation history and save the user's question.
+            2. Embed the question (Titan) and search pgvector, only in documents
+            the user's departments may see.
+            3. Apply audit results: drop passages that lost a contradiction or
+            are on hold, and collect warnings for unresolved conflicts.
+            4. If no passages remain, reply "not found" without calling the model.
+            Otherwise stream Claude's answer built from the numbered passages.
+            5. Verify that every [n] citation points to a real passage.
+            6. Save the assistant message (answer, sources, warnings, tokens,
+            cost) and write one JSON log line with timings.
+
+        Args:
+            user: The logged-in user. Controls which departments' documents
+                are searched.
+            conversation: The conversation this question belongs to.
+            question: The user's question text.
+            request_id: ID used to trace this request in the logs. If empty, the
+                current request's ID is used, or a new one is made.
+
+        Yields:
+            JSON lines (strings) for the browser, in this order:
+                {"type": "context", "passages", "warnings", "dropped"}: once,
+                    before the answer starts.
+                {"type": "delta", "text"}: the answer, in many small pieces
+                    (or once, with the "not found" text).
+                {"type": "error", "message"}: only if something failed. The
+                    message is safe for users and includes a reference ID.
+                {"type": "done", "message"}: always last, with the saved message.
+
+        Side effects:
+            Saves the user's message and the assistant's message to the database
+            and logs one "chat answer" line (or "chat answer failed" with the
+            full traceback on errors).
+
+        Notes:
+            This is a generator: it only runs while the caller keeps reading. If
+            the browser disconnects mid-stream, the code after the last yield
+            may not run, so the assistant message might not be saved.
+            Each answer costs one embedding call and, when passages are found,
+            one Bedrock chat call.
+    """
     
     request_id = request_id or current_request_id() or new_request_id()
 
@@ -153,32 +197,38 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
         adapter = PgvectorKBAdapter(cfg.kb_database_url)
         try:
             step = time.monotonic()
-            vector = llm.embed(question, purpose="query")
+            vector = llm.embed(question)
 
             timings["embed_ms"] = _ms_since(step)
             step = time.monotonic()
 
             departments = allowed_departments(user)
+
             hits = adapter.search_by_vector(vector, k=cfg.chat_top_k * 3, departments=departments)
 
             for chunk, similarity in hits:
                 print(
                     "Chunk ID:", chunk.id,
                     "| Document ID:", chunk.doc_id,
-                    "| Similarity:", similarity
+                    "| Similarity:", similarity,
+                     "| text is :"  , chunk.text
                 )
 
             # Details (title, date, version, status) of only the documents the search found, not all documents.
             docs = {d.id: d for d in adapter.get_documents({chunk.doc_id for chunk, _ in hits})}
             timings["search_ms"] = _ms_since(step)
+        
         finally:
             adapter.close()
 
         # 2. Use the audit results: skip outdated passages, warn about unresolved conflicts.
         #    Only findings that involve the chunks found are loaded.
         step = time.monotonic()
+        
         conflicts = build_conflict_index({chunk.id for chunk, _ in hits})
+        
         passages, dropped = select_passages(hits, docs, conflicts, cfg.chat_top_k, cfg.chat_min_similarity)
+
         timings["conflicts_ms"] = _ms_since(step)
         passage_count = len(passages)
         warnings = conflict_warnings(passages, conflicts)

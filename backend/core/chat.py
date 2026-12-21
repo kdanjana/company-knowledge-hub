@@ -101,24 +101,27 @@ class ContextPassage:
 
 def select_passages(hits, docs: dict, conflicts: ConflictIndex, limit: int, min_similarity: float):
     """hits: [(chunk, similarity)] most similar first. Returns (passages, dropped)."""
+    
     passages: list[ContextPassage] = []
     dropped: list[dict] = []
-
-    print("111111111111111111111 in select passage func ")
 
     for chunk, similarity in hits:
         if similarity < min_similarity:
             continue
         doc = docs.get(chunk.doc_id)
+        
         if doc is None:
             continue
         reason = conflicts.losers.get(chunk.id) or conflicts.held.get(chunk.id)
+        
         if reason:
             dropped.append({"doc_path": doc.path, "section": chunk.heading_path, "reason": reason})
             continue
         passages.append(ContextPassage(len(passages) + 1, chunk, doc, similarity))
+        
         if len(passages) >= limit:
             break
+    
     return passages, dropped
 
 
@@ -133,6 +136,7 @@ def conflict_warnings(passages: list[ContextPassage], conflicts: ConflictIndex) 
             f"Company documents disagree about '{topic or p.chunk.heading_path}' and this is not resolved yet. "
             "Check with the document owner before relying on this answer. (It has been reported to reviewers.)"
         )
+        
     return warnings
 
 

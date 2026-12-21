@@ -1,0 +1,199 @@
+# Chat evaluation questions for leave_policy.md
+#
+# Fields
+#   id             unique id
+#   category       direct | paraphrase | multi_chunk | tricky | not_found
+#   question       what the user types in the chat
+#   should_answer  true  = the document contains the answer
+#                  false = the document does NOT contain it, so the bot must say "not found"
+#   must_find      short EXACT phrases from the document. Retrieval passes only if the retrieved
+#                  chunks contain ALL of them (case and extra spaces are ignored).
+#                  We use phrases instead of chunk numbers, because chunk numbers change
+#                  whenever we change the chunking settings. A phrase keeps working.
+#   answer_contains  facts the final ANSWER must mention (used by the answer eval, which comes later).
+#                  "a|b" means either a or b is fine.
+#   note           why this question is in the set
+
+questions:
+  # ---------- direct: the words of the question match the document ----------
+  - id: q01
+    category: direct
+    question: "How many days of paternity leave can I take?"
+    should_answer: true
+    must_find: ["up to 15 calendar days of paid paternity leave"]
+    answer_contains: ["15"]
+
+  - id: q02
+    category: direct
+    question: "How many weeks of paid maternity leave do I get for my first child?"
+    should_answer: true
+    must_find: ["up to 26 weeks of paid maternity leave"]
+    answer_contains: ["26"]
+
+  - id: q03
+    category: direct
+    question: "How many sick leave days do I get in a year?"
+    should_answer: true
+    must_find: ["12 days of paid sick leave"]
+    answer_contains: ["12"]
+
+  - id: q04
+    category: direct
+    question: "How many days of leave do I get if my father passes away?"
+    should_answer: true
+    must_find: ["five days of paid bereavement leave for the death of a spouse, child, or parent"]
+    answer_contains: ["five|5"]
+
+  - id: q05
+    category: direct
+    question: "Can I encash my unused paid leave when I leave the company?"
+    should_answer: true
+    must_find: ["encash up to 30 days of unused paid leave"]
+    answer_contains: ["30"]
+
+  - id: q06
+    category: direct
+    question: "How long is adoption leave?"
+    should_answer: true
+    must_find: ["12 weeks of paid adoption leave"]
+    answer_contains: ["12 weeks"]
+
+  - id: q07
+    category: direct
+    question: "How many days of leave do I get for my own marriage?"
+    should_answer: true
+    must_find: ["seven days of paid marriage leave"]
+    answer_contains: ["seven|7"]
+
+  - id: q08
+    category: direct
+    question: "How many public holidays does the company observe?"
+    should_answer: true
+    must_find: ["ten public holidays in a calendar year"]
+    answer_contains: ["ten|10"]
+
+  # ---------- paraphrase: different words, same meaning (tests meaning-based search) ----------
+  - id: q09
+    category: paraphrase
+    question: "My wife is having a baby. How much time off can I get?"
+    should_answer: true
+    must_find: ["up to 15 calendar days of paid paternity leave"]
+    answer_contains: ["15"]
+    note: "Never says 'paternity'. Needs the meaning, not the word."
+
+  - id: q10
+    category: paraphrase
+    question: "I'm very stressed and want to see a therapist. Can I take leave?"
+    should_answer: true
+    must_find: ["counselling sessions, therapy, or rest during a period of stress"]
+    answer_contains: ["sick leave"]
+
+  - id: q11
+    category: paraphrase
+    question: "I got a court summons for next week. What leave applies?"
+    should_answer: true
+    must_find: ["paid civic duty leave"]
+    answer_contains: ["civic duty"]
+
+  - id: q12
+    category: paraphrase
+    question: "My mother is in hospital after surgery. Can I take leave to look after her?"
+    should_answer: true
+    must_find: ["up to seven days of paid parental care leave"]
+    answer_contains: ["seven|7"]
+
+  - id: q13
+    category: paraphrase
+    question: "Can I get time off when my grandfather dies?"
+    should_answer: true
+    must_find: ["three days for any other member of the immediate family"]
+    answer_contains: ["three|3"]
+
+  # ---------- multi_chunk: the answer needs two or more different passages ----------
+  - id: q14
+    category: multi_chunk
+    question: "I want a few months off to travel. What are my options?"
+    should_answer: true
+    must_find: ["sabbatical of up to three months", "extended unpaid leave of up to six months"]
+    answer_contains: ["sabbatical", "unpaid"]
+
+  - id: q15
+    category: multi_chunk
+    question: "How do I apply for maternity leave and how long can I take?"
+    should_answer: true
+    must_find: ["up to 26 weeks of paid maternity leave", "at least eight weeks before the expected date of delivery"]
+    answer_contains: ["26", "eight|8"]
+
+  - id: q16
+    category: multi_chunk
+    question: "How many days of paternity leave do I get, and how do I apply?"
+    should_answer: true
+    must_find: ["up to 15 calendar days of paid paternity leave", "birth certificate or hospital record"]
+    answer_contains: ["15", "birth certificate"]
+
+  - id: q17
+    category: multi_chunk
+    question: "I joined 3 months ago and want a week off. What are my options?"
+    should_answer: true
+    must_find: ["only up to six days of paid leave during the probation period"]
+    answer_contains: ["six|6", "probation"]
+
+  # ---------- tricky: similar facts in different sections, easy to mix up ----------
+  - id: q18
+    category: tricky
+    question: "Do weekends count as leave days?"
+    should_answer: true
+    must_find:
+      - "Weekends and public holidays that fall in the middle of a leave period are not counted as leave days"
+      - "Weekends and public holidays that fall in the middle of an unpaid leave period are counted as unpaid days"
+      - "weekends or public holidays that fall within the leave period are counted as part of the 15 days"
+    answer_contains: ["paid leave", "unpaid"]
+    note: "The honest answer is 'it depends on the leave type'."
+
+  - id: q19
+    category: tricky
+    question: "Do I need a medical certificate for sick leave?"
+    should_answer: true
+    must_find: ["medical certificate from a registered doctor is required if the sick leave lasts for more than two consecutive days"]
+    answer_contains: ["two|2"]
+
+  - id: q20
+    category: tricky
+    question: "Can I carry forward my unused casual leave?"
+    should_answer: true
+    must_find: ["Casual leave cannot be carried forward to the next year"]
+    answer_contains: ["lapse|cannot"]
+    note: "Paid leave and sick leave DO carry forward. Casual leave does not."
+
+  - id: q21
+    category: tricky
+    question: "How many days can I take if a family member is sick?"
+    should_answer: true
+    must_find:
+      - "care for a child or spouse who is ill, for up to three days in a year"
+      - "up to seven days of paid parental care leave"
+    answer_contains: ["three|3", "seven|7"]
+    note: "Two different leave types: sick leave for a child or spouse, parental care leave for a parent."
+
+  # ---------- not_found: the document does not answer these, so the bot must decline ----------
+  - id: q22
+    category: not_found
+    question: "How long is the notice period for resigning?"
+    should_answer: false
+    note: "The policy only talks about taking leave DURING the notice period. Search will return it, but it has no answer."
+
+  - id: q23
+    category: not_found
+    question: "How many days of menstrual leave are there?"
+    should_answer: false
+
+  - id: q24
+    category: not_found
+    question: "What is the dress code at the office?"
+    should_answer: false
+    note: "Unrelated to leave."
+
+  - id: q25
+    category: not_found
+    question: "How much annual bonus will I get?"
+    should_answer: false

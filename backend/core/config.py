@@ -90,5 +90,5 @@ def load_config() -> Config:
         investigator_max_steps=_int("INVESTIGATOR_MAX_STEPS", 4),
         kb_database_url=_str("KB_DATABASE_URL") or _default_kb_url(),
         chat_top_k=_int("CHAT_TOP_K", 5),
-        chat_min_similarity=_float("CHAT_MIN_SIMILARITY", 0.3),
+        chat_min_similarity=_float("CHAT_MIN_SIMILARITY", 0.6),
     )

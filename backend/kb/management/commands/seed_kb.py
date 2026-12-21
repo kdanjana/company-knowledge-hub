@@ -16,7 +16,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from audit.services import queue_audit
-from core.bedrock_client import BedrockClient, get_bedrock_client
+from core.bedrock_client import  get_bedrock_client
 from core.chunking import chunk_markdown, parse_date, parse_document, sha256
 from core.config import load_config
 from kb.models import KBChunk, KBDocument
@@ -43,7 +43,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         cfg = load_config()
-        print("111111111111111111111111111seeding the kb, called the command and the cfg is ", cfg)
 
         if not cfg.embed_model_id:
             raise CommandError("EMBED_MODEL_ID is missing in .env (see README step 3).")
@@ -65,21 +64,30 @@ class Command(BaseCommand):
             raw = file.read_text(encoding="utf-8")
             seen.add(file.name)
             file_hash = sha256(raw)
+
             existing = folder_docs.filter(path=file.name).first()
+
             if existing and existing.content_hash == file_hash:
                 skipped += 1
                 continue
+
             if existing is None and KBDocument.objects.filter(path=file.name).exists():
                 raise CommandError(f"'{file.name}' already exists as a document that was not seeded from this folder.")
 
             meta, body = parse_document(raw)
-            print("after calling parse document")
-            print("11111111111111111111111meta and body are ", meta, body)
+
             title = str(meta.get("title") or file.stem)
+
             chunks = chunk_markdown(body, default_title=title)
-            print("after calling chunk markdown")
-            #print("!!!!!!!!!!!!!!!1 chunks are ", chunks)
-            vectors = [client.embed(chunk.embed_text()) for chunk in chunks]
+
+            vectors = []
+            for chunk in chunks:
+                text = chunk.embed_text()
+                embedding_vector = client.embed(text)
+                vectors.append(embedding_vector)
+
+            #vectors = [client.embed(chunk.embed_text()) for chunk in chunks]
+            
             embedded += len(vectors)
 
             with transaction.atomic():
@@ -88,6 +96,7 @@ class Command(BaseCommand):
                     updated += 1
                 else:
                     created += 1
+
                 doc = KBDocument.objects.create(
                     path=file.name,
                     # Optional in seeded files (the existing knowledge base does not follow the upload standard).
@@ -107,6 +116,7 @@ class Command(BaseCommand):
                     state=KBDocument.State.LIVE,
                     file_path=str(file.resolve()),
                 )
+                
                 KBChunk.objects.bulk_create(
                     [
                         KBChunk(
@@ -120,9 +130,11 @@ class Command(BaseCommand):
                         for chunk, vector in zip(chunks, vectors)
                     ]
                 )
+            
             self.stdout.write(f"  {file.name}: {len(chunks)} chunks")
 
         removed, _ = folder_docs.exclude(path__in=seen).delete()
+        
         self.stdout.write(
             self.style.SUCCESS(
                 f"Done. New: {created}, updated: {updated}, unchanged: {skipped}, removed objects: {removed}, "
@@ -131,6 +143,7 @@ class Command(BaseCommand):
         )
 
         changed = created or updated or removed or options["reset"]
+        
         if changed and not options["no_audit"]:
             run = queue_audit()
             self.stdout.write(f"Audit queued (run {run.id})." if run else "An audit is already queued; it will include these changes.")
