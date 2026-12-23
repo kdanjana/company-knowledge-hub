@@ -73,7 +73,7 @@ def test_chat_fetches_only_the_documents_of_the_chunks_found(monkeypatch):
     FakeAdapter.requested = []
     monkeypatch.setattr("core.config.Config.require_bedrock", lambda self: None)
     monkeypatch.setattr("chat.services.PgvectorKBAdapter", FakeAdapter)
-    monkeypatch.setattr("chat.services.BedrockClient", FakeLLM)
+    monkeypatch.setattr("chat.services.get_bedrock_client", FakeLLM)
 
     user = User.objects.create_user(username="d1u1", password="test-only-password")
     conversation = Conversation.objects.create(user=user)

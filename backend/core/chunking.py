@@ -196,3 +196,123 @@ def chunk_markdown(
         heading_path = _heading_path(piece.metadata) or default_title
         chunks.append(Chunk(position=len(chunks), heading_path=heading_path, text=text))
     return chunks
+
+
+def normalize_heading(heading: str) -> str:
+    """'8. IT Support' and '9. IT Support' are the same section."""
+    heading = re.sub(r"^\d+(\.\d+)*\.?\s*", "", heading.strip().lower())
+    return " ".join(heading.split())
+
+
+SECTION_HEADING_RE = re.compile(r"^(#{1,2})\s+(.+?)\s*#*\s*$")
+TITLE_KEY = "#title"
+INTRO_KEY = "#intro"
+
+
+def extract_markdown_sections(body: str) -> list[dict]:
+    """Cut a Markdown body into its sections: every '#' or '##' heading with everything below it
+    ('###' and deeper headings stay inside their section).
+
+    Each section: {"key", "heading", "level", "content"}. The key is what two versions are matched by:
+    the heading without its number, TITLE_KEY for the document title (the only '#' heading, so a changed
+    title is still the same section), or INTRO_KEY for text before the first heading (level 0).
+    Lines that start with '#' inside a ``` code block are not headings."""
+    sections: list[dict] = []
+    current: dict | None = None
+    in_code = False
+
+    for line in _normalize(body).splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("```", "~~~")):
+            in_code = not in_code
+        match = None if in_code else SECTION_HEADING_RE.match(stripped)
+        if match:
+            heading = match.group(2).strip()
+            current = {"key": normalize_heading(heading), "heading": heading, "level": len(match.group(1)), "lines": []}
+            sections.append(current)
+            continue
+        if current is None:
+            current = {"key": INTRO_KEY, "heading": "Introduction", "level": 0, "lines": []}
+            sections.append(current)
+        current["lines"].append(line)
+
+    titles = [s for s in sections if s["level"] == 1]
+    if len(titles) == 1:
+        titles[0]["key"] = TITLE_KEY
+    for section in sections:
+        section["content"] = "\n".join(section.pop("lines")).strip()
+    return [s for s in sections if s["content"] or s["level"] == 1]
+
+
+def duplicate_sections(sections: list[dict]) -> list[str]:
+    """Headings used more than once in one document (numbers ignored). Such sections cannot be matched."""
+    seen: set[str] = set()
+    repeated = []
+    for section in sections:
+        if section["key"] in seen:
+            repeated.append(section["heading"])
+        seen.add(section["key"])
+    return repeated
+
+
+def compare_sections(old_sections: list[dict], new_sections: list[dict]) -> list[dict]:
+    """Compare the sections of the final document (old) with those of a new version, matched by key.
+
+    change_type:
+        unchanged: in both, same text.
+        modified:  in both, different text.
+        added:     only in the new version.
+        missing:   only in the old document (listed last)."""
+    old_by_key = {s["key"]: s for s in old_sections}
+    new_keys = {s["key"] for s in new_sections}
+
+    results = []
+    for new in new_sections:
+        old = old_by_key.get(new["key"])
+        if old is None:
+            change_type = "added"
+        elif old["content"] == new["content"]:
+            change_type = "unchanged"
+        else:
+            change_type = "modified"
+        results.append({
+            "key": new["key"],
+            "heading": new["heading"],
+            "level": new["level"],
+            "change_type": change_type,
+            "old_content": old["content"] if old else None,
+            "new_content": new["content"],
+        })
+    for old in old_sections:
+        if old["key"] not in new_keys:
+            results.append({
+                "key": old["key"],
+                "heading": old["heading"],
+                "level": old["level"],
+                "change_type": "missing",
+                "old_content": old["content"],
+                "new_content": None,
+            })
+    return results
+
+
+def build_consolidated_document(changes: list[dict]) -> str:
+    """Build the final Markdown text from the saved section changes, in order.
+
+    unchanged / added: the new text.   missing: the old text is kept.
+    modified: the text the auditor picked ("old" or "new").
+    """
+    sections = []
+    for change in changes:
+        if change["change_type"] == "modified":
+            if change["choice"] not in ("old", "new"):
+                raise ValueError(f"No choice was made for section: {change['heading']}")
+            text = change[f"{change['choice']}_text"]
+        elif change["change_type"] == "missing":
+            text = change["old_text"]
+        else:
+            text = change["new_text"]
+
+        heading = f"{'#' * change['level']} {change['heading']}\n\n" if change["level"] else ""
+        sections.append((heading + text).strip())
+    return "\n\n".join(sections) + "\n"

@@ -77,7 +77,7 @@ def _ask_with_failing_bedrock(api, monkeypatch, error: Exception):
         raise error
 
     monkeypatch.setattr("core.config.Config.require_bedrock", lambda self: None)
-    monkeypatch.setattr("chat.services.BedrockClient", failing_client)
+    monkeypatch.setattr("chat.services.get_bedrock_client", failing_client)
 
     user = User.objects.create_user(username="asker", password="test-only-password")
     user.groups.add(Group.objects.get_or_create(name=EMPLOYEE)[0])

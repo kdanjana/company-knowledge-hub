@@ -1,26 +1,35 @@
-export type DocumentState = "processing" | "awaiting_audit" | "live" | "awaiting_approval" | "rejected" | "failed";
+export type DocumentState =
+  | "processing"
+  | "awaiting_audit" // waits to be compared with the final document
+  | "awaiting_approval"
+  | "building" // the final document is being created
+  | "approved" // an upload that is part of a final document
+  | "live" // the final document the chat uses
+  | "archived" // a previous final document
+  | "rejected"
+  | "failed";
 
 export interface KBDocument {
   id: number;
   path: string;
   title: string;
-  doc_type: string;
+  // doc_type: string;
   version: string;
   effective_date: string | null;
   status: string;
   owner: string;
   chunk_count: number;
   departments: string[]; // empty = everyone
-  source?: "folder" | "upload";
+  source?: "folder" | "upload" | "consolidated";
   state?: DocumentState;
 }
 
 /** A document from /api/kb/documents/ (includes upload and life-cycle details). */
 export interface ManagedDocument extends KBDocument {
   doc_id: string; // stable ID shared by all versions ("" for most seeded documents)
-  region: string;
+
   audience: string;
-  source: "folder" | "upload";
+  source: "folder" | "upload" | "consolidated";
   state: DocumentState;
   uploaded_by: string | null;
   uploaded_at: string | null;
@@ -30,15 +39,36 @@ export interface ManagedDocument extends KBDocument {
   updated_at: string;
 }
 
+export type SectionChoice = "old" | "new";
+
+/** One section of a new version, compared with the final document. */
+export interface SectionChange {
+  id: number;
+  position: number;
+  heading: string;
+  change_type: "unchanged" | "modified" | "added" | "missing";
+  old_text: string;
+  new_text: string;
+  ai_label: "contradiction" | "same_meaning" | "unsure" | "";
+  ai_reason: string;
+  checked_by: "judge" | "agent" | "";
+  choice: SectionChoice | "";
+}
+
+export interface DocumentReview {
+  document: ManagedDocument;
+  sections: SectionChange[];
+}
+
 /** Upload form. No version field: the system sets it (1, or latest + 1 for a new version). */
 export interface UploadForm {
   doc_id: string; // new document only; a new version keeps the ID of the document it replaces
   title: string;
-  doc_type: string;
+  // doc_type: string;
   effective_date: string;
   status: string;
   owner: string;
-  region: string;
+
   audience: string;
   visibility: "department" | "everyone";
   replaces: string; // document id, or "" for a brand-new document
@@ -46,8 +76,8 @@ export interface UploadForm {
 
 /** Allowed values for uploads, from GET /api/kb/standards/ (same lists the backend checks). */
 export interface UploadStandards {
-  doc_types: string[];
-  regions: string[];
+  // doc_types: string[];
+
   audiences: string[];
   owners: string[];
   statuses: string[];

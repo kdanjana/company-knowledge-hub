@@ -5,8 +5,9 @@ from .models import KBChunk, KBDocument
 
 @admin.register(KBDocument)
 class KBDocumentAdmin(admin.ModelAdmin):
-    list_display = ("path", "title", "doc_type", "version", "effective_date", "status", "owner", "departments")
-    list_filter = ("doc_type", "status")
+    # list_display also had "effective_date" (not used)
+    list_display = ("path", "title", "version", "status", "owner", "departments")
+    list_filter = ("status",)
 
 
 @admin.register(KBChunk)

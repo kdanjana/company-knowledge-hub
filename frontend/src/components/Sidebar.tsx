@@ -22,17 +22,17 @@ interface Group {
 const isAuditor = (me: Me | null) => me?.role === "auditor";
 
 const GROUPS: Group[] = [
-  { title: "Ask", show: () => true, items: [{ to: "/chat", label: "Chat", icon: "chat" }] },
-  { title: "Contribute", show: () => true, items: [{ to: "/upload", label: "Upload", icon: "upload" }] },
+   { title: "Ask", show: (me) => !isAuditor(me), items: [{ to: "/chat", label: "Chat", icon: "chat" }] },
+   { title: "Contribute", show: (me) => !isAuditor(me), items: [{ to: "/upload", label: "Upload", icon: "upload" }] },
   {
     title: "Audit",
     show: isAuditor,
     items: [
-      { to: "/overview", label: "Overview", icon: "overview" },
-      { to: "/findings", label: "Findings", icon: "inbox", count: "findings" },
+      // { to: "/overview", label: "Overview", icon: "overview" },
+      // { to: "/findings", label: "Findings", icon: "inbox", count: "findings" },
       { to: "/documents", label: "Documents", icon: "documents", count: "approvals" },
-      { to: "/runs", label: "Runs", icon: "runs" },
-      { to: "/evaluation", label: "Evaluation", icon: "evaluation" },
+      // { to: "/runs", label: "Runs", icon: "runs" },
+      // { to: "/evaluation", label: "Evaluation", icon: "evaluation" },
     ],
   },
   {

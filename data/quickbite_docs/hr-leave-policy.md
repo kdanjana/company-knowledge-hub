@@ -5,9 +5,10 @@ doc_type: policy
 version: "1.0"
 effective_date: 2026-01-01
 status: active
-owner: Human Resources
+owner: HR
 region: India
 audience: employees
+departments: []
 ---
 
 # Employee Leave Policy

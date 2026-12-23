@@ -24,7 +24,8 @@ NO_ANSWER = "I could not find this in the company documents you have access to."
 CITATION_RE = re.compile(r"\[(\d+)\]")
 
 
-RULE_RESOLUTIONS = {"status", "effective_date", "version", "doc_type"}  # decided by plain rules, not the LLM
+# RULE_RESOLUTIONS = {"status", "effective_date", "version"}
+RULE_RESOLUTIONS = {"status", "version"}  # decided by plain rules, not the LLM
 ACTIVE_FINDING_STATUSES = {"open", "confirmed"}
 
 
@@ -146,10 +147,11 @@ def _scope_line(doc) -> str:
 
 
 def format_passages(passages: list[ContextPassage]) -> str:
-    """Each passage carries its document's date, version and status, so the model can tell which is newer."""
+    """Each passage carries its document's version and status."""
     return "\n\n".join(
         f"[{p.number}] {p.doc.title} ({p.doc.path}) - {p.chunk.heading_path or 'no section'}\n"
-        f"Effective date: {p.doc.effective_date or 'unknown'} | Version: {p.doc.version or 'unknown'} | "
+        # f"Effective date: {p.doc.effective_date or 'unknown'} | "
+        f"Version: {p.doc.version or 'unknown'} | "
         f"Status: {p.doc.status or 'unknown'}{_scope_line(p.doc)}\n"
         f"{p.chunk.text}"
         for p in passages

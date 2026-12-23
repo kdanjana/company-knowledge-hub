@@ -1,11 +1,14 @@
 """Background worker. Each loop:
-  1. process one uploaded document (chunk + embed), then queue an audit for it
-  2. otherwise run one queued audit (from the UI button, an upload or seed_kb)
+  1. process one uploaded document (chunk + embed)
+  2. otherwise compare one new version with its final document, section by section (Claude explains the
+     modified sections)
+  3. otherwise create one final document (a first version, or a version an auditor approved)
 
-Documents go first, so a queued audit includes the documents that were just processed.
+The old audit between different files is switched off (commented out below): the project now compares
+versions of the same file.
 
 Postgres is used as the queue. `select_for_update(skip_locked=True)` locks the row being taken,
-so two workers can never pick the same document or the same run.
+so two workers can never pick the same document.
 """
 import time
 
@@ -14,25 +17,30 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit.models import AuditRun
-from audit.services import execute_run, queue_audit
+from audit.services import execute_run  # , queue_audit
 from core.bedrock_client import BedrockClient, get_bedrock_client
 from core.config import load_config
+from core.version_comparison import claim_and_compare_next
 from kb.models import KBDocument
-from kb.services import claim_and_process_next
+from kb.services import claim_and_create_next_final, claim_and_process_next
 
 
 class Command(BaseCommand):
-    help = "Process uploaded documents and audit runs."
+    help = "Process uploaded documents and create final documents."
 
     def add_arguments(self, parser):
         parser.add_argument("--poll-seconds", type=float, default=3.0)
-        parser.add_argument("--once", action="store_true", help="Do at most one job (document or run), then exit.")
+        parser.add_argument("--once", action="store_true", help="Do at most one job, then exit.")
 
     def handle(self, *args, **options):
-        self.stdout.write("Worker started. Waiting for uploads and queued runs (Ctrl+C to stop)...")
+
+        print("************* inside the run worker hande func")
+        self.stdout.write("Worker started. Waiting for uploads (Ctrl+C to stop)...")
         self._client = None
         while True:
-            did_work = self._process_one_document() or self._run_one_audit()
+            did_work = self._process_one_document() or self._compare_one_version() or self._create_one_final()
+            # Old audit between different files (not used any more):
+            # did_work = did_work or self._run_one_audit()
             if options["once"]:
                 if not did_work:
                     self.stdout.write("Nothing to do.")
@@ -42,30 +50,61 @@ class Command(BaseCommand):
 
     # --- uploaded documents ---
 
-    def _embed(self, text: str) -> list[float]:
+    def _bedrock(self) -> BedrockClient:
+        """The Bedrock client (embeddings and Claude), created on first use."""
         if self._client is None:
             cfg = load_config()
-            if not cfg.embed_model_id:
-                raise RuntimeError("EMBED_MODEL_ID is missing in .env, so the document cannot be embedded.")
+            cfg.require_bedrock()  # both model IDs must be set in .env
             # self._client = BedrockClient(cfg)
             self._client = get_bedrock_client(cfg)
-        return self._client.embed(text)
+        return self._client
+
+    def _embed(self, text: str) -> list[float]:
+        return self._bedrock().embed(text)
 
     def _process_one_document(self) -> bool:
+        print("**************** inside pricess one doc")
         doc = claim_and_process_next(self._embed)
         if doc is None:
             return False
         if doc.state == KBDocument.State.FAILED:
             self.stdout.write(f"Document {doc.id} ({doc.original_name}) failed: {doc.error}")
         else:
-            run = queue_audit()
-            queued = f"audit run {run.id} queued" if run else "an audit is already queued"
-            self.stdout.write(f"Document {doc.id} ({doc.original_name}) processed; {queued}.")
+            # Old audit between different files (not used any more):
+            # run = queue_audit()
+            # queued = f"audit run {run.id} queued" if run else "an audit is already queued"
+            self.stdout.write(f"Document {doc.id} ({doc.original_name}) processed; now: {doc.state}.")
         return True
 
-    # --- audit runs ---
+    # --- new versions ---
+
+    def _compare_one_version(self) -> bool:
+        doc = claim_and_compare_next(self._bedrock)
+        if doc is None:
+            return False
+        if doc.state == KBDocument.State.FAILED:
+            self.stdout.write(f"Document {doc.id} ({doc.path}): {doc.error}")
+        else:
+            modified = doc.section_changes.filter(change_type="modified").count()
+            self.stdout.write(f"Document {doc.id} ({doc.path}): compared, {modified} modified sections; waiting for an auditor.")
+        return True
+
+    # --- final documents ---
+
+    def _create_one_final(self) -> bool:
+        doc = claim_and_create_next_final(self._embed)
+        if doc is None:
+            return False
+        if doc.state != KBDocument.State.APPROVED:  # failed, or back to the auditor
+            self.stdout.write(f"Document {doc.id} ({doc.path}): {doc.error}")
+        else:
+            self.stdout.write(f"Document {doc.id} ({doc.path}): final document created.")
+        return True
+
+    # --- audit runs (not used any more) ---
 
     def _run_one_audit(self) -> bool:
+        print("****************** inside run one audit func")
         run = self._claim_next_run()
         if run is None:
             return False
@@ -76,6 +115,7 @@ class Command(BaseCommand):
         return True
 
     def _claim_next_run(self):
+        print("**************** inside claim next run func")
         with transaction.atomic():
             run = (
                 AuditRun.objects.select_for_update(skip_locked=True)

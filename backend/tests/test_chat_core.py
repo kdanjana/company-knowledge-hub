@@ -1,5 +1,3 @@
-from datetime import date
-
 from core.chat import (
     ConflictIndex,
     build_messages,
@@ -34,12 +32,13 @@ def test_held_passage_is_dropped_with_its_reason():
     assert dropped[0]["reason"].startswith("Not used yet")
 
 
-def test_passages_show_date_version_and_status():
+def test_passages_show_version_and_status():
     docs = {2: KBDocRecord(id=2, path="refund-policy-2025.md", title="Refund Policy", version="2",
-                           effective_date=date(2025, 4, 1), status="active")}
+                           status="active")}
     passages, _ = select_passages([(NEW, 0.9)], docs, ConflictIndex(), limit=5, min_similarity=0.3)
     text = format_passages(passages)
-    assert "Effective date: 2025-04-01 | Version: 2 | Status: active" in text
+    assert "Version: 2 | Status: active" in text
+    assert "Effective date" not in text
 
 
 def test_low_similarity_and_limit():

@@ -5,11 +5,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAuditor
-from audit.services import accept_new_version
+# from audit.services import accept_new_version  # old audit between different files (not used any more)
 
 from . import standards
 from .models import KBDocument
-from .serializers import DocumentSerializer, UploadSerializer
+from .serializers import ApproveSerializer, DocumentSerializer, SectionChangeSerializer, UploadSerializer
 from .services import (
     UploadError,
     UploadFields,
@@ -42,11 +42,11 @@ class DocumentListUploadView(APIView):
         fields = UploadFields(
             title=data.get("title", ""),
             doc_id=data.get("doc_id", ""),
-            doc_type=data.get("doc_type", ""),
-            effective_date=data.get("effective_date", ""),
+         
+            # effective_date=data.get("effective_date", ""),
             status=data.get("status", ""),
             owner=data.get("owner", ""),
-            region=data.get("region", ""),
+
             audience=data.get("audience", ""),
             visibility=data.get("visibility"),
             replaces_id=data.get("replaces"),
@@ -91,31 +91,47 @@ class DocumentOriginalView(APIView):
             return _error(exc)
 
 
+class DocumentReviewView(APIView):
+    """Auditors only: a new version with every section compared with the final document."""
+
+    permission_classes = [IsAuditor]
+
+    def get(self, request, pk: int):
+        doc = get_object_or_404(visible_documents(request.user), pk=pk)
+        sections = doc.section_changes.order_by("position")
+        return Response(
+            {"document": DocumentSerializer(doc).data, "sections": SectionChangeSerializer(sections, many=True).data}
+        )
+
+
 class DocumentApproveView(APIView):
-    """Auditors only: a new version goes live, the old one becomes superseded."""
+    """Auditors only: saves the old/new pick of every modified section. The worker then creates the new final
+    document. Body: {"choices": {"<section id>": "old" or "new"}}."""
 
     permission_classes = [IsAuditor]
 
     def post(self, request, pk: int):
         doc = get_object_or_404(KBDocument, pk=pk)
+        form = ApproveSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
         try:
-            approve_version(doc)
+            approve_version(doc, request.user, form.validated_data["choices"])
         except UploadError as exc:
             return _error(exc)
-        # Approving the version also decides its open conflicts in its favour, so its held texts are used.
-        accept_new_version(doc.id, set(doc.chunks.values_list("content_hash", flat=True)))
+        # Old audit between different files (not used any more):
+        # accept_new_version(doc.id, set(doc.chunks.values_list("content_hash", flat=True)))
         return Response(DocumentSerializer(visible_documents(request.user).get(pk=pk)).data)
 
 
 class DocumentRejectView(APIView):
-    """Auditors only: a new version is rejected and never used."""
+    """Auditors only: a new version is rejected; the current final document stays active."""
 
     permission_classes = [IsAuditor]
 
     def post(self, request, pk: int):
         doc = get_object_or_404(KBDocument, pk=pk)
         try:
-            reject_version(doc)
+            reject_version(doc, request.user)
         except UploadError as exc:
             return _error(exc)
         return Response(DocumentSerializer(visible_documents(request.user).get(pk=pk)).data)

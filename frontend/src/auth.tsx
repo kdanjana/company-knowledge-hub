@@ -74,11 +74,18 @@ export function RequireAuth({
   return <>{children}</>;
 }
 
-/** Start page per role: auditors -> Overview, admins -> Users, employees -> Chat. */
+/** Start page per role: auditors -> Documents, admins -> Users, employees -> Chat. */
 export function homePath(me: Me | null): string {
-  if (me?.role === "auditor") return "/overview";
+  if (me?.role === "auditor") return "/documents";
   if (me?.can_manage_users) return "/users";
   return "/chat";
+}
+
+/** Pages auditors do not use (upload): they are sent to their start page. */
+export function NotForAuditors({ children }: { children: ReactNode }) {
+  const { me } = useAuth();
+  if (me?.role === "auditor") return <Navigate to={homePath(me)} replace />;
+  return <>{children}</>;
 }
 
 export function HomeRedirect() {

@@ -45,7 +45,6 @@ function Passage({
   const owner = side === "a" ? finding.owner_a : finding.owner_b;
   const path = doc?.path ?? (side === "a" ? finding.doc_a_path : finding.doc_b_path);
   const details = [
-    doc?.doc_type || "type ?",
     `v${doc?.version || "?"}`,
     doc?.effective_date ?? "no date",
     doc?.status || "status ?",

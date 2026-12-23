@@ -15,8 +15,6 @@ import re
 
 from accounts.roles import DEPARTMENTS
 
-DOC_TYPES = ["policy", "procedure", "faq", "guide"]
-REGIONS = ["All", "India", "UAE"]
 AUDIENCES = ["employees", "customers", "delivery partners"]
 OWNERS = DEPARTMENTS  # the team responsible for the document = one of the company's departments
 
@@ -42,8 +40,7 @@ def standard_path(doc_id: str, version: int) -> str:
 
 def as_dict() -> dict:
     return {
-        "doc_types": DOC_TYPES,
-        "regions": REGIONS,
+   
         "audiences": AUDIENCES,
         "owners": OWNERS,
         "statuses": ["active", "draft"],

@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
 from accounts.roles import AUDITOR, EMPLOYEE
-from kb.models import KBDocument
+from kb.models import KBDocument, KBLogicalDocument
 from kb.services import UploadFields, save_upload
 from tests.test_permissions import make_user
 
@@ -19,12 +19,10 @@ Customers can request a refund within 10 days.
 DOC_WITH_FRONT_MATTER = b"""---
 doc_id: refund-update
 title: Refund Update
-doc_type: policy
 version: 7
-effective_date: 2026-01-10
+effective_date: 2026-01-10  # not used any more; old files may still have it
 status: active
 owner: Customer Support
-region: India
 ---
 # Refund update
 
@@ -35,8 +33,6 @@ Customers can request a refund within 10 days.
 FORM = {
     "title": "Refund update",
     "doc_id": "refund-update",
-    "doc_type": "policy",
-    "effective_date": "2026-01-10",
     "status": "active",
     "owner": "Customer Support",
 }
@@ -60,8 +56,11 @@ def post(api, content=DOC, name="refund-update.md", **fields):
 
 
 def live_doc(path="refund-policy-2025.md", departments=None, version="2") -> KBDocument:
+    logical, _ = KBLogicalDocument.objects.get_or_create(
+        doc_id="refund-policy", defaults={"title": "Refund Policy", "department": "Customer Support"}
+    )
     return KBDocument.objects.create(
-        path=path, title="Refund Policy", content_hash=path, status="active", version=version,
+        logical_document=logical, path=path, title="Refund Policy", content_hash=path, status="active", version=version,
         departments=departments or [],
     )
 
@@ -90,6 +89,8 @@ def test_upload_for_everyone(api):
     response = post(api, visibility="everyone")
     assert response.status_code == 201
     assert response.json()["departments"] == []
+    # The owner chosen in the form is saved as the department, not the uploader's department (HR).
+    assert KBDocument.objects.get(pk=response.json()["id"]).logical_document.department == "Customer Support"
 
 
 @pytest.mark.django_db
@@ -99,9 +100,7 @@ def test_front_matter_fills_empty_form_fields(api):
     response = api.post(URL, data, format="multipart")
     assert response.status_code == 201, response.json()
     body = response.json()
-    assert (body["doc_id"], body["title"], body["effective_date"], body["owner"], body["region"]) == (
-        "refund-update", "Refund Update", "2026-01-10", "Customer Support", "India",
-    )
+    assert (body["doc_id"], body["title"], body["owner"]) == ("refund-update", "Refund Update", "Customer Support")
     assert body["version"] == "1"  # "version: 7" in the file is ignored: the system sets it
 
 
@@ -159,7 +158,7 @@ def test_name_preview_matches_the_saved_name(api):
 def test_standards_are_served_to_the_form(api):
     api.force_authenticate(make_user("emp", EMPLOYEE, "Customer Support"))
     data = api.get("/api/kb/standards/").json()
-    assert data["doc_types"] == ["policy", "procedure", "faq", "guide"]
+    assert data["statuses"] == ["active", "draft"]
     assert "Customer Support" in data["owners"]
 
 
@@ -172,11 +171,8 @@ def test_standards_are_served_to_the_form(api):
         (b"---\ntitle: x\n---\n   \n", "refund.md", {}, "no text"),
         (DOC, "refund.md", {"owner": ""}, "Owner is required"),
         (DOC, "refund.md", {"owner": "CS team"}, "Owner must be one of"),
-        (DOC, "refund.md", {"doc_type": "memo"}, "Type must be one of"),
-        (DOC, "refund.md", {"region": "Mars"}, "Region must be one of"),
         (DOC, "refund.md", {"doc_id": "Refund Policy!"}, "not valid"),
         (DOC, "refund.md", {"title": "x" * 121}, "at most 120"),
-        (DOC, "refund.md", {"effective_date": "10/01/2026"}, "Effective date"),
         (DOC, "refund.md", {"status": "superseded"}, "Status must be"),
     ],
 )

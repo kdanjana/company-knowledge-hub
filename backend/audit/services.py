@@ -49,6 +49,7 @@ def queue_audit() -> AuditRun | None:
     - an audit is only RUNNING    -> queue one more: the running one may have started before the change
     The advisory lock makes this check-then-create safe when two processes call it at the same time.
     """
+    print("************** inside quieye audit func ")
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [QUEUE_LOCK_ID])
@@ -170,7 +171,8 @@ def _resolution_key(chunk_a, doc_a, chunk_b, doc_b, model_id: str) -> str:
     sides = sorted(
         (
             chunk.content_hash,
-            f"{doc.title}|{doc.doc_type}|{doc.version}|{doc.effective_date}|{doc.status}",
+            # effective_date is not used: f"{doc.title}|{doc.version}|{doc.effective_date}|{doc.status}",
+            f"{doc.title}|{doc.version}|{doc.status}",
         )
         for chunk, doc in ((chunk_a, doc_a), (chunk_b, doc_b))
     )
@@ -220,6 +222,7 @@ def accept_new_version(doc_id: int, chunk_hashes: set[str]) -> int:
 
 
 def execute_run(run: AuditRun, log: Callable[[str], None] = print) -> AuditRun:
+    print("*********************** inside execute run func")
     cfg = load_config()
     totals = _new_totals()
     run.status = AuditRun.Status.RUNNING
@@ -453,7 +456,7 @@ def _create_finding(
             f"('{doc_a.path}' / '{doc_b.path}').",
         }
     else:
-        severity = Finding.Severity.HIGH if "policy" in {doc_a.doc_type, doc_b.doc_type} else Finding.Severity.MEDIUM
+        severity = Finding.Severity.MEDIUM
         res = resolve_by_rules(doc_a, doc_b)
         if res is None:
             # The LLM resolver is paid per call: reuse an earlier answer for the same texts and document details.

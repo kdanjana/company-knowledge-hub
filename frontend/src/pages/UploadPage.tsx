@@ -12,11 +12,10 @@ type Step = 1 | 2 | 3;
 const EMPTY_FORM: UploadForm = {
   doc_id: "",
   title: "",
-  doc_type: "",
   effective_date: "",
   status: "active",
   owner: "",
-  region: "",
+
   audience: "",
   visibility: "department",
   replaces: "",
@@ -31,9 +30,12 @@ const STEPS: { n: Step; label: string }[] = [
 // What each state means for the person who uploaded the document.
 const STATE_HELP: Record<DocumentState, string> = {
   processing: "Being split into sections and embedded.",
-  awaiting_audit: "Waiting for the next audit. Not used in chat yet.",
-  live: "Used in chat. Sections that conflict with other documents wait for an auditor.",
-  awaiting_approval: "New version: an auditor must approve it. The old version is still used.",
+  awaiting_audit: "Being compared with the current final document. Not used in chat yet.",
+  awaiting_approval: "An auditor must review the changed sections. The chat still uses the current final document.",
+  building: "The final document is being created.",
+  approved: "Accepted: its text is part of the final document the chat uses.",
+  live: "Final document, used in chat.",
+  archived: "A previous final document. No longer used in chat.",
   rejected: "An auditor rejected this version. It is not used.",
   failed: "Processing failed (see the error). Fix the file and upload it again.",
 };
@@ -136,11 +138,14 @@ function UploadProgress({ state }: { state: DocumentState }) {
     failed: 1,
     awaiting_audit: 2,
     awaiting_approval: 3,
+    building: 3,
+    approved: 4,
+    archived: 4,
     rejected: 4,
     live: 4,
   };
   const done = reached[state];
-  const labels = ["Uploaded", "Processed", "Audited", state === "rejected" ? "Rejected" : state === "awaiting_approval" ? "Approval" : "Live"];
+  const labels = ["Uploaded", "Processed", "Compared", state === "rejected" ? "Rejected" : state === "awaiting_approval" ? "Approval" : "Final"];
   return (
     <ol className="mt-2 flex items-center gap-1" aria-label={`Progress: ${labels.slice(0, done).join(", ")}`}>
       {labels.map((label, i) => {
@@ -224,7 +229,7 @@ export default function UploadPage() {
   const replaceable = docs.filter((d) => d.state === "live" && d.status !== "superseded");
 
   // Refresh while one of my uploads is still moving through processing / audit.
-  const moving = myUploads.some((d) => d.state === "processing" || d.state === "awaiting_audit");
+  const moving = myUploads.some((d) => ["processing", "awaiting_audit", "building"].includes(d.state));
   useEffect(() => {
     if (!moving) return;
     const timer = setInterval(load, 3000);
@@ -256,9 +261,8 @@ export default function UploadPage() {
       ...f,
       replaces: String(old.id),
       title: old.title,
-      doc_type: inList(old.doc_type, standards.doc_types),
       owner: inList(old.owner, standards.owners) || f.owner,
-      region: inList(old.region, standards.regions),
+   
       audience: inList(old.audience, standards.audiences),
       visibility: old.departments.length ? "department" : "everyone",
     }));
@@ -277,11 +281,10 @@ export default function UploadPage() {
       ...f,
       doc_id: mode === "new" ? f.doc_id || (meta.doc_id ?? "") || slugify(f.title || meta.title || "") : f.doc_id,
       title: f.title || meta.title || "",
-      doc_type: f.doc_type || inList(meta.doc_type, standards.doc_types),
       effective_date: f.effective_date || meta.effective_date || "",
       status: meta.status === "draft" ? "draft" : f.status,
       owner: f.owner || inList(meta.owner, standards.owners),
-      region: f.region || inList(meta.region, standards.regions),
+
       audience: f.audience || inList(meta.audience, standards.audiences),
     }));
   }
@@ -291,7 +294,7 @@ export default function UploadPage() {
 
   const step1Ready = !!file && (mode === "new" || !!form.replaces);
   const step2Ready =
-    !!form.title && (mode === "version" || !!form.doc_id) && !!form.doc_type && !!form.owner && !!form.effective_date && !!form.status;
+    !!form.title && (mode === "version" || !!form.doc_id) && !!form.owner && !!form.status;
   const canSend = step1Ready && step2Ready && !sending && !!preview?.name && !preview.error;
 
   async function submit(e: FormEvent) {
@@ -333,13 +336,12 @@ export default function UploadPage() {
     ...(mode === "version" ? ([["New version of", replaced ? `${replaced.title} (v${replaced.version || "?"})` : "—"]] as [string, string][]) : []),
     ["Title", form.title],
     ...(mode === "new" ? ([["Document ID", form.doc_id]] as [string, string][]) : []),
-    ["Type", form.doc_type],
     ["Owner", form.owner],
-    ["Effective date", form.effective_date],
-    ["Status", form.status],
-    ["Region", form.region || "(not set)"],
-    ["Audience", form.audience || "(not set)"],
-    ["Visible in chat to", form.visibility === "everyone" ? "Everyone in the company" : `Only ${me?.department || "my department"}`],
+    // ["Effective date", form.effective_date],
+    // ["Status", form.status],
+
+    // ["Audience", form.audience || "(not set)"],
+    // ["Visible in chat to", form.visibility === "everyone" ? "Everyone in the company" : `Only ${me?.department || "my department"}`],
   ];
 
   const nextButton = "rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50";
@@ -436,30 +438,30 @@ export default function UploadPage() {
                     <input className={`${inputStyle} font-mono`} value={form.doc_id} onChange={setDocId} required placeholder="refund-policy-uae" />
                   </Field>
                 )}
-                <Field label="Type *">
+                {/* <Field label="Type *">
                   <Select value={form.doc_type} onChange={set("doc_type")} options={standards.doc_types} empty="(choose)" />
-                </Field>
+                </Field> */}
                 <Field label="Owner (team responsible) *">
                   <Select value={form.owner} onChange={set("owner")} options={standards.owners} empty="(choose)" />
                 </Field>
-                <Field label="Effective date *">
+                {/* <Field label="Effective date *">
                   <input type="date" className={inputStyle} value={form.effective_date} onChange={set("effective_date")} required />
-                </Field>
-                <Field label="Status *">
+                </Field> */}
+                {/* <Field label="Status *">
                   <Select value={form.status} onChange={set("status")} options={standards.statuses} />
-                </Field>
-                <Field label="Region" hint="Optional. Helps the audit tell 'India: 3 days' and 'UAE: 5 days' apart.">
+                </Field> */}
+                {/* <Field label="Region" hint="Optional. Helps the audit tell 'India: 3 days' and 'UAE: 5 days' apart.">
                   <Select value={form.region} onChange={set("region")} options={standards.regions} empty="(not set)" />
-                </Field>
-                <Field label="Audience" hint="Optional. E.g. employees vs delivery partners.">
+                </Field> */}
+                {/* <Field label="Audience" hint="Optional. E.g. employees vs delivery partners.">
                   <Select value={form.audience} onChange={set("audience")} options={standards.audiences} empty="(not set)" />
-                </Field>
-                <Field label="Who can see it in chat">
+                </Field> */}
+                {/* <Field label="Who can see it in chat">
                   <select className={inputStyle} value={form.visibility} onChange={set("visibility")}>
                     <option value="department">Only my department{me?.department ? ` (${me.department})` : ""}</option>
                     <option value="everyone">Everyone in the company</option>
                   </select>
-                </Field>
+                </Field> */}
               </div>
             )}
 

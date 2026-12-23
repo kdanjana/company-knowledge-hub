@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import "./index.css";
-import { AuthProvider, HomeRedirect, RequireAuth } from "./auth";
+import { AuthProvider, HomeRedirect, NotForAuditors, RequireAuth } from "./auth";
 import Layout from "./components/Layout";
 import ChatPage from "./pages/ChatPage";
 import DocumentsPage from "./pages/DocumentsPage";
@@ -35,13 +35,13 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           >
             <Route index element={<HomeRedirect />} />
             <Route path="chat" element={<ChatPage />} />
-            <Route path="upload" element={<UploadPage />} />
+            <Route path="upload" element={<NotForAuditors><UploadPage /></NotForAuditors>} />
             <Route path="overview" element={auditorOnly(<OverviewPage />)} />
-            <Route path="findings" element={auditorOnly(<FindingsPage />)} />
+            <Route path="findings" element={auditorOnly(<FindingsPage />)} /> 
             <Route path="findings/:id" element={auditorOnly(<FindingDetailPage />)} />
             <Route path="runs" element={auditorOnly(<RunsPage />)} />
             <Route path="documents" element={auditorOnly(<DocumentsPage />)} />
-            <Route path="evaluation" element={auditorOnly(<EvaluationPage />)} />
+            {/* <Route path="evaluation" element={auditorOnly(<EvaluationPage />)} /> */}
             <Route path="users" element={userManagersOnly(<UsersPage />)} />
             <Route path="*" element={<HomeRedirect />} />
           </Route>

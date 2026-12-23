@@ -14,9 +14,9 @@ def finding(**overrides) -> FindingFacts:
 
 
 def test_new_text_is_held_and_live_text_is_still_used():
-    index = conflict_index_from([finding(new_hashes=["h-new"], suggested_truth="b", resolution_rule="effective_date")])
+    index = conflict_index_from([finding(new_hashes=["h-new"], suggested_truth="b", resolution_rule="version")])
     assert NEW in index.held and "auditor" in index.held[NEW]
-    assert OLD not in index.losers and OLD not in index.held  # the newer date must NOT win automatically
+    assert OLD not in index.losers and OLD not in index.held  # the higher version must NOT win automatically
 
 
 def test_new_vs_new_holds_both():
@@ -31,7 +31,7 @@ def test_auditor_decision_wins_over_everything():
 
 
 def test_live_vs_live_decided_by_a_rule_hides_the_loser():
-    index = conflict_index_from([finding(suggested_truth="b", resolution_rule="effective_date")])
+    index = conflict_index_from([finding(suggested_truth="b", resolution_rule="version")])
     assert index.losers.keys() == {OLD}
     assert not index.unresolved
 

@@ -256,7 +256,7 @@ export default function FindingsPage() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <label>
+          {/* <label>
             <span className="sr-only">Run</span>
             <select
               className={selectStyle}
@@ -272,8 +272,8 @@ export default function FindingsPage() {
                 </option>
               ))}
             </select>
-          </label>
-          <label>
+          </label> */}
+          {/* <label>
             <span className="sr-only">Severity</span>
             <select className={selectStyle} value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="">All severities</option>
@@ -281,7 +281,7 @@ export default function FindingsPage() {
               <option value="medium">Medium</option>
               <option value="info">Info</option>
             </select>
-          </label>
+          </label> */}
         </div>
       </div>
 
@@ -310,9 +310,9 @@ export default function FindingsPage() {
                 ))}
               </ul>
             )}
-            <p className="hidden border-t border-border px-4 py-2 text-xs text-muted lg:block">
+            {/* <p className="hidden border-t border-border px-4 py-2 text-xs text-muted lg:block">
               <kbd>J</kbd> / <kbd>K</kbd> next / previous · decide with the keys on the buttons
-            </p>
+            </p> */}
           </section>
 
           <section aria-label="Selected finding" className={selectedId ? "" : "hidden lg:block"}>

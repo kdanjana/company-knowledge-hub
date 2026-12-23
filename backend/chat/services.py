@@ -120,10 +120,9 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
 
         Pipeline:
             1. Load recent conversation history and save the user's question.
-            2. Embed the question (Titan) and search pgvector, only in documents
-            the user's departments may see.
-            3. Apply audit results: drop passages that lost a contradiction or
-            are on hold, and collect warnings for unresolved conflicts.
+            2. Embed the question (Titan) and search pgvector, only in active
+            final documents the user's departments may see.
+            3. Keep the most similar passages.
             4. If no passages remain, reply "not found" without calling the model.
             Otherwise stream Claude's answer built from the numbered passages.
             5. Verify that every [n] citation points to a real passage.
@@ -205,15 +204,7 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
             departments = allowed_departments(user)
 
             hits = adapter.search_by_vector(vector, k=cfg.chat_top_k * 3, departments=departments)
-
-            for chunk, similarity in hits:
-                print(
-                    "Chunk ID:", chunk.id,
-                    "| Document ID:", chunk.doc_id,
-                    "| Similarity:", similarity,
-                     "| text is :"  , chunk.text
-                )
-
+ 
             # Details (title, date, version, status) of only the documents the search found, not all documents.
             docs = {d.id: d for d in adapter.get_documents({chunk.doc_id for chunk, _ in hits})}
             timings["search_ms"] = _ms_since(step)
@@ -221,11 +212,13 @@ def stream_reply(user, conversation: Conversation, question: str, request_id: st
         finally:
             adapter.close()
 
-        # 2. Use the audit results: skip outdated passages, warn about unresolved conflicts.
-        #    Only findings that involve the chunks found are loaded.
+        # 2. Choose the passages. The final document holds only text an auditor accepted, so there are no
+        #    conflicts to apply here.
         step = time.monotonic()
         
-        conflicts = build_conflict_index({chunk.id for chunk, _ in hits})
+        # Old audit between different files (not used any more):
+        # conflicts = build_conflict_index({chunk.id for chunk, _ in hits})
+        conflicts = ConflictIndex()
         
         passages, dropped = select_passages(hits, docs, conflicts, cfg.chat_top_k, cfg.chat_min_similarity)
 

@@ -3,6 +3,7 @@ import type {
   ChatStreamEvent,
   Conversation,
   ConversationDetail,
+  DocumentReview,
   EvalResult,
   FeedbackChoice,
   Finding,
@@ -13,6 +14,7 @@ import type {
   ManagedUser,
   Me,
   NamePreview,
+  SectionChoice,
   UploadForm,
   UploadStandards,
   UserForm,
@@ -248,7 +250,10 @@ export const api = {
   },
   uploadDocument,
   originalText: (id: number) => request<{ id: number; path: string; text: string }>(`/kb/documents/${id}/original/`),
-  approveDocument: (id: number) => request<ManagedDocument>(`/kb/documents/${id}/approve/`, { method: "POST", body: "{}" }),
+  reviewDocument: (id: number) => request<DocumentReview>(`/kb/documents/${id}/review/`),
+  /** choices: section id -> "old" or "new", one for every modified section. */
+  approveDocument: (id: number, choices: Record<number, SectionChoice>) =>
+    request<ManagedDocument>(`/kb/documents/${id}/approve/`, { method: "POST", body: JSON.stringify({ choices }) }),
   rejectDocument: (id: number) => request<ManagedDocument>(`/kb/documents/${id}/reject/`, { method: "POST", body: "{}" }),
 
   // chat (everyone)

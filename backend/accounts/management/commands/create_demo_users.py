@@ -14,8 +14,8 @@ DEMO_USERS = [
     ("support_agent", EMPLOYEE, "Customer Support"),
     ("ops_agent", EMPLOYEE, "Operations"),
     ("finance_staff", EMPLOYEE, "Finance"),
-    ("user1", EMPLOYEE, "Operations"),
-    ("user1", EMPLOYEE, "Operations"),
+    ("userit1", EMPLOYEE, "IT"),
+    ("userit2", EMPLOYEE, "IT"),
 
 ]
 

@@ -26,8 +26,8 @@ Customers can request a refund within 10 days.
 Open the app, tap Help, choose Request a refund.
 """
 FIELDS = UploadFields(
-    title="Refund update", doc_id="refund-update", doc_type="policy",
-    effective_date="2026-01-10", status="active", owner="Customer Support",
+    title="Refund update", doc_id="refund-update",
+    status="active", owner="Customer Support",
 )
 
 
@@ -50,10 +50,10 @@ def uploaded():
 
 
 @pytest.mark.django_db
-def test_processing_saves_all_chunks_and_waits_for_the_audit(uploaded):
+def test_processing_saves_all_chunks_and_a_first_version_goes_to_its_final(uploaded):
     process_document(uploaded, fake_embed)
     uploaded.refresh_from_db()
-    assert uploaded.state == KBDocument.State.AWAITING_AUDIT
+    assert uploaded.state == KBDocument.State.BUILDING
     assert [c.heading_path for c in uploaded.chunks.order_by("position")] == [
         "Refund update > Refund window",
         "Refund update > How to request",
@@ -83,6 +83,7 @@ def test_after_audit_new_document_goes_live_and_new_version_waits_for_approval(u
         state=KBDocument.State.AWAITING_AUDIT,
     )
     process_document(uploaded, fake_embed)
+    KBDocument.objects.filter(pk=uploaded.pk).update(state=KBDocument.State.AWAITING_AUDIT)  # old flow, not used any more
 
     ids = documents_awaiting_audit()
     assert set(ids) == {uploaded.id, version.id}

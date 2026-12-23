@@ -100,8 +100,6 @@ class BedrockClient:
         if "v2" in model:
             body.update({"dimensions": self.cfg.embed_dim, "normalize": True})
 
-        print("33333333 payload send to embeding model is ", body)
-
         response = self.runtime.invoke_model(
             modelId=model,
             body=json.dumps(body),

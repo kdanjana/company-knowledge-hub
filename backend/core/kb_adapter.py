@@ -20,8 +20,9 @@ from .records import KBChunkRecord, KBDocRecord
 
 _CHUNK_COLUMNS = "id, document_id, position, heading_path, text, content_hash"
 _DOC_COLUMNS = (
-    "d.id, d.path, d.title, d.doc_type, d.version, d.effective_date, d.status, d.owner, d.departments, "
-    "d.source, d.state, d.doc_id, d.region, d.audience"
+    # "d.effective_date, "
+    "d.id, d.path, d.title,  d.version, d.status, d.owner, d.departments, "
+    "d.source, d.state, d.doc_id, d.audience"
 )
 
 # Documents the audit checks: everything that has chunks and is not rejected.
@@ -45,9 +46,8 @@ def _doc(row: dict) -> KBDocRecord:
         id=row["id"],
         path=row["path"],
         title=row["title"],
-        doc_type=row["doc_type"],
         version=row["version"],
-        effective_date=row["effective_date"],
+        # effective_date=row["effective_date"],
         status=row["status"],
         owner=row["owner"],
         chunk_count=row.get("chunk_count", 0) or 0,
@@ -55,7 +55,6 @@ def _doc(row: dict) -> KBDocRecord:
         source=row.get("source") or "folder",
         state=row.get("state") or "live",
         doc_id=row.get("doc_id") or "",
-        region=row.get("region") or "",
         audience=row.get("audience") or "",
     )
 
@@ -145,8 +144,8 @@ class PgvectorKBAdapter(KBAdapter):
         similarity = 1 - distance, so higher means more similar.
 
         Access rules (search_by_vector):
-            - Only documents with state 'live' and status other than
-            'superseded' are searched.
+            - Only active final documents are searched (source 'consolidated').
+            Uploaded versions and previous finals are never used.
             - A document is visible if it has no departments (open to everyone),
             or shares a department with the user, or if departments=None
             (no restriction). The filter runs in SQL, so restricted text never
@@ -170,6 +169,9 @@ class PgvectorKBAdapter(KBAdapter):
     def __init__(self, dsn: str):
         self.conn = psycopg.connect(dsn, autocommit=True, row_factory=dict_row) #row_factory=dict_row returns each row as a dictionary (row["title"]) instead of a tuple.
         self.conn.execute("SET default_transaction_read_only = on")  #read_only = on means this connection can never change data.
+        # Old versions have nearly the same vectors as the final document. Without this, the vector index could
+        # return only those, and the filter in search_by_vector would then leave too few results.
+        self.conn.execute("SET hnsw.iterative_scan = strict_order")
 
     def close(self) -> None:
         self.conn.close()
@@ -290,7 +292,7 @@ class PgvectorKBAdapter(KBAdapter):
     def search_by_vector(
         self, vector: list[float], k: int, departments: list[str] | None = None
     ) -> list[tuple[KBChunkRecord, float]]:
-        # Only live documents that are not superseded (unchecked uploads and replaced versions are never used).
+        # Only active final documents (uploaded versions and previous finals are never used).
         # Access filter: documents with an empty departments list are open to everyone;
         # `?|` is true if the JSON array contains any of the given department names.
 
@@ -299,7 +301,7 @@ class PgvectorKBAdapter(KBAdapter):
             Uses pgvector's cosine distance (<=>); similarity = 1 - distance, so
             higher means more similar.
 
-            Only chunks of live, non-superseded documents are searched. A document
+            Only chunks of active final documents are searched. A document
             is visible if it has no departments (open to everyone), shares a
             department with the given list, or if departments is None (no
             restriction). The filter runs in SQL, so restricted text never leaves
@@ -317,6 +319,7 @@ class PgvectorKBAdapter(KBAdapter):
                 held passages) are applied later by the caller.
             """
 
+        print("############ departments ", departments)
         
         rows = self.conn.execute(
             """
@@ -325,7 +328,8 @@ class PgvectorKBAdapter(KBAdapter):
             FROM kb_chunks c
             JOIN kb_documents d ON d.id = c.document_id
             WHERE d.state = 'live'
-              AND lower(d.status) <> 'superseded'
+              AND d.source = 'consolidated'
+              AND d.is_active
               AND (%(see_all)s
                    OR jsonb_array_length(d.departments) = 0
                    OR d.departments ?| %(depts)s::text[])
