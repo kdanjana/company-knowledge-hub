@@ -1,4 +1,4 @@
-# Company Knowledge Hub – AI-Assisted Document Versioning & RAG Chat
+# Company Knowledge Hub – AI-Powered Document Versioning & RAG Assistant
 
 A knowledge platform for company policies. When a new version of a document is uploaded, it is compared with the current one section by section, AI explains what changed, and an auditor picks which text is correct. The chat answers only from the approved result.
 
